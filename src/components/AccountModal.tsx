@@ -23,6 +23,7 @@ import {
   User as FirebaseUser,
   createUserWithEmailAndPassword,
   sendEmailVerification,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
@@ -95,6 +96,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   const [showConsoleLink, setShowConsoleLink] = useState(false);
   const [copiedConsoleLink, setCopiedConsoleLink] = useState(false);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
+  const [isForgotPassword, setIsForgotPassword] = useState(false);
 
   if (!isOpen) return null;
 
@@ -131,8 +133,28 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     setShowConsoleLink(false);
 
     const trimmedEmail = email.trim().toLowerCase();
-    if (!trimmedEmail || !password) {
-      setErrorMsg('يرجى إدخال البريد الإلكتروني وكلمة المرور.');
+    if (!trimmedEmail) {
+      setErrorMsg('يرجى إدخال البريد الإلكتروني.');
+      return;
+    }
+
+    if (isForgotPassword) {
+      setIsLoading(true);
+      try {
+        await sendPasswordResetEmail(auth, trimmedEmail);
+        setInfoMsg('تم إرسال رابط إعادة تعيين كلمة المرور إلى بريدك الإلكتروني بنجاح!');
+        setIsForgotPassword(false);
+      } catch (err: unknown) {
+        const code = (err as { code?: string })?.code ?? '';
+        setErrorMsg(getArabicAuthError(code));
+      } finally {
+        setIsLoading(false);
+      }
+      return;
+    }
+
+    if (!password) {
+      setErrorMsg('يرجى إدخال كلمة المرور.');
       return;
     }
 
@@ -461,25 +483,56 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   />
                 </div>
 
-                <div className="relative">
-                  <Lock className="w-4 h-4 text-amber-600 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    dir="ltr"
-                    autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="كلمة المرور (6+ أحرف)"
-                    className="w-full bg-amber-50 border-2 border-amber-200 focus:border-amber-500 rounded-xl pr-9 pl-9 py-2 text-xs font-bold text-slate-900 outline-none text-left"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((v) => !v)}
-                    aria-label={showPassword ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
-                    className="w-8 h-8 flex items-center justify-center absolute left-1 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-800 cursor-pointer"
-                  >
-                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
+                {!isForgotPassword && (
+                  <div className="relative">
+                    <Lock className="w-4 h-4 text-amber-600 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      dir="ltr"
+                      autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="كلمة المرور (6+ أحرف)"
+                      className="w-full bg-amber-50 border-2 border-amber-200 focus:border-amber-500 rounded-xl pr-9 pl-9 py-2 text-xs font-bold text-slate-900 outline-none text-left"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((v) => !v)}
+                      aria-label={showPassword ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
+                      className="w-8 h-8 flex items-center justify-center absolute left-1 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-800 cursor-pointer"
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between text-[11px] font-bold">
+                  {mode === 'login' && !isForgotPassword && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsForgotPassword(true);
+                        setErrorMsg(null);
+                        setInfoMsg(null);
+                      }}
+                      className="text-amber-800 hover:underline cursor-pointer"
+                    >
+                      هل نسيت كلمة المرور؟
+                    </button>
+                  )}
+                  {isForgotPassword && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsForgotPassword(false);
+                        setErrorMsg(null);
+                        setInfoMsg(null);
+                      }}
+                      className="text-amber-800 hover:underline cursor-pointer"
+                    >
+                      العودة لتسجيل الدخول
+                    </button>
+                  )}
                 </div>
 
                 <button
@@ -493,6 +546,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                 >
                   {isLoading
                     ? 'جاري المعالجة...'
+                    : isForgotPassword
+                    ? 'إرسال رابط استعادة كلمة المرور'
                     : mode === 'signup'
                     ? 'إنشاء الحساب الآن'
                     : 'دخول إلى حسابي'}
