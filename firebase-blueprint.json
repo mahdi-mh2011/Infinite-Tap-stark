@@ -1,0 +1,138 @@
+{
+  "entities": {
+    "PlayerProfile": {
+      "title": "PlayerProfile",
+      "description": "Private cloud save and account state for an Infinite Tap player.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the player owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Player display name shown in their profile.",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Player email address (private; readable only by owner and verified admin).",
+          "maxLength": 120
+        },
+        "points": {
+          "type": "number",
+          "description": "Current spendable tap points."
+        },
+        "totalPointsEarned": {
+          "type": "number",
+          "description": "Lifetime points earned (determines player level)."
+        },
+        "cash": {
+          "type": "number",
+          "description": "Current in-game cash balance in dollars."
+        },
+        "pets": {
+          "type": "array",
+          "description": "Owned pet instances (bounded to 200 items)."
+        },
+        "equippedPetIds": {
+          "type": "array",
+          "description": "Currently equipped pet instance IDs (maximum 4, unlocked by player level)."
+        },
+        "quests": {
+          "type": "array",
+          "description": "Player daily quests progress list (bounded to 20)."
+        },
+        "settings": {
+          "type": "object",
+          "description": "Player audio, vibration, and UI preferences."
+        },
+        "stats": {
+          "type": "object",
+          "description": "Lifetime gameplay counters."
+        },
+        "autoTapEnabled": {
+          "type": "boolean",
+          "description": "Whether the player has an active Auto-Tap subscription gifted by admin."
+        },
+        "autoTapExpiresAt": {
+          "type": ["number", "null"],
+          "description": "Optional Unix timestamp (ms) when the Auto-Tap subscription expires (admin-only)."
+        },
+        "banned": {
+          "type": "boolean",
+          "description": "Whether the player is banned from accessing the site (admin-only)."
+        },
+        "banReason": {
+          "type": "string",
+          "description": "Optional reason shown to banned players (admin-only).",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the cloud account save was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest save."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "points",
+        "totalPointsEarned",
+        "cash",
+        "pets",
+        "equippedPetIds",
+        "quests",
+        "settings",
+        "stats",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SiteConfig": {
+      "title": "SiteConfig",
+      "description": "Global site maintenance status controlled by the verified admin.",
+      "type": "object",
+      "properties": {
+        "isClosed": {
+          "type": "boolean",
+          "description": "Whether the game is temporarily closed for maintenance."
+        },
+        "maintenanceMessage": {
+          "type": "string",
+          "description": "Arabic message displayed to players while the site is closed.",
+          "maxLength": 300
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest status change."
+        }
+      },
+      "required": ["isClosed", "maintenanceMessage", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/players/{uid}": {
+      "schema": {
+        "$ref": "#/entities/PlayerProfile"
+      },
+      "description": "Owner-only private player profile and game save document."
+    },
+    "/siteConfig/main": {
+      "schema": {
+        "$ref": "#/entities/SiteConfig"
+      },
+      "description": "Global site open/closed state readable by all visitors and writable only by verified admin."
+    }
+  }
+}

@@ -1,0 +1,236 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    // Verified Admin account strictly checked with email_verified == true
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'jafarmhmd04@gmail.com';
+    }
+
+    function isValidSettings(s) {
+      return s is map
+        && s.keys().hasAll([
+          'soundEnabled',
+          'musicEnabled',
+          'hapticEnabled',
+          'floatingNumbersEnabled',
+          'highPerformanceMode'
+        ])
+        && s.keys().hasOnly([
+          'soundEnabled',
+          'musicEnabled',
+          'hapticEnabled',
+          'floatingNumbersEnabled',
+          'highPerformanceMode'
+        ])
+        && s.soundEnabled is bool
+        && s.musicEnabled is bool
+        && s.hapticEnabled is bool
+        && s.floatingNumbersEnabled is bool
+        && s.highPerformanceMode is bool;
+    }
+
+    function isValidStats(st) {
+      return st is map
+        && st.keys().hasAll([
+          'totalClicks',
+          'eggsHatched',
+          'petsSold',
+          'totalExchanged',
+          'petsFused'
+        ])
+        && st.keys().hasOnly([
+          'totalClicks',
+          'eggsHatched',
+          'petsSold',
+          'totalExchanged',
+          'petsFused',
+          'cashSpent',
+          'pointsSpent'
+        ])
+        && st.totalClicks is number && st.totalClicks >= 0
+        && st.eggsHatched is number && st.eggsHatched >= 0
+        && st.petsSold is number && st.petsSold >= 0
+        && st.totalExchanged is number && st.totalExchanged >= 0
+        && st.petsFused is number && st.petsFused >= 0
+        && (!('cashSpent' in st) || (st.cashSpent is number && st.cashSpent >= 0))
+        && (!('pointsSpent' in st) || (st.pointsSpent is number && st.pointsSpent >= 0));
+    }
+
+    function isValidPlayer(data, targetUid) {
+      return data is map
+        && data.keys().hasAll([
+          'uid',
+          'displayName',
+          'points',
+          'totalPointsEarned',
+          'cash',
+          'pets',
+          'equippedPetIds',
+          'quests',
+          'settings',
+          'stats',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'email',
+          'points',
+          'totalPointsEarned',
+          'cash',
+          'pets',
+          'equippedPetIds',
+          'quests',
+          'settings',
+          'stats',
+          'autoTapEnabled',
+          'autoTapExpiresAt',
+          'banned',
+          'banReason',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == targetUid
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 50
+        && (!('email' in data) || (data.email is string && data.email.size() <= 120))
+        && data.points is number && data.points >= 0 && data.points <= 1000000000000
+        && data.totalPointsEarned is number && data.totalPointsEarned >= 0 && data.totalPointsEarned <= 1000000000000
+        && data.cash is number && data.cash >= 0 && data.cash <= 1000000000
+        && data.pets is list && data.pets.size() <= 200
+        && (data.pets.size() == 0 || data.pets[0] is map)
+        && data.equippedPetIds is list && data.equippedPetIds.size() <= 4
+        && (data.equippedPetIds.size() == 0 || data.equippedPetIds[0] is string)
+        && data.quests is list && data.quests.size() <= 20
+        && (data.quests.size() == 0 || data.quests[0] is map)
+        && isValidSettings(data.settings)
+        && isValidStats(data.stats)
+        && (!('autoTapEnabled' in data) || data.autoTapEnabled is bool)
+        && (!('autoTapExpiresAt' in data) || data.autoTapExpiresAt == null || (data.autoTapExpiresAt is number && data.autoTapExpiresAt >= 0))
+        && (!('banned' in data) || data.banned is bool)
+        && (!('banReason' in data) || (data.banReason is string && data.banReason.size() <= 200))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSiteConfig(cfg) {
+      return cfg is map
+        && cfg.keys().hasAll(['isClosed', 'maintenanceMessage', 'updatedAt'])
+        && cfg.keys().hasOnly(['isClosed', 'maintenanceMessage', 'updatedAt'])
+        && cfg.isClosed is bool
+        && cfg.maintenanceMessage is string
+        && cfg.maintenanceMessage.size() <= 300
+        && cfg.updatedAt is timestamp;
+    }
+
+    // Site-wide maintenance status controlled strictly by verified admin
+    match /siteConfig/{docId} {
+      allow get: if docId == 'main';
+      allow list: if false;
+      allow create, update: if isAdmin()
+        && docId == 'main'
+        && isValidSiteConfig(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /players/{uid} {
+      // PII isolated: only owner or verified admin can read; only verified admin can list accounts
+      allow get: if isSignedIn() && isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn()
+        && isValidId(uid)
+        && isOwner(uid)
+        && isValidPlayer(incoming(), uid)
+        && (!('autoTapEnabled' in incoming()) || incoming().autoTapEnabled == false)
+        && (!('autoTapExpiresAt' in incoming()) || incoming().autoTapExpiresAt == null || incoming().autoTapExpiresAt == 0)
+        && (!('banned' in incoming()) || incoming().banned == false)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(uid)
+        && isValidPlayer(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Unbanned owner saves their own progress (cannot change autoTapEnabled/banned/banReason)
+          (
+            isOwner(uid)
+            && (!('banned' in existing()) || existing().banned != true)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName',
+              'email',
+              'points',
+              'totalPointsEarned',
+              'cash',
+              'pets',
+              'equippedPetIds',
+              'quests',
+              'settings',
+              'stats',
+              'updatedAt'
+            ])
+          ) ||
+          // Action 2: Verified Admin grants cash/points, gifts autoTapEnabled, bans/unbans, or resets any player
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'cash',
+              'points',
+              'totalPointsEarned',
+              'pets',
+              'equippedPetIds',
+              'quests',
+              'stats',
+              'autoTapEnabled',
+              'autoTapExpiresAt',
+              'banned',
+              'banReason',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if false;
+    }
+  }
+}

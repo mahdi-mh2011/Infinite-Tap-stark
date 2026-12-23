@@ -1,0 +1,253 @@
+@import "tailwindcss";
+
+@layer base {
+  html,
+  body {
+    font-family: 'Cairo', sans-serif;
+    background-color: #FEF3C7;
+    color: #0F172A;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior-y: none;
+    touch-action: pan-y manipulation;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  button,
+  [role="button"] {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  input,
+  textarea {
+    user-select: text;
+    -webkit-user-select: text;
+    touch-action: manipulation;
+  }
+}
+
+/* Prevent iOS Safari from auto-zooming the viewport when tapping form inputs */
+@media (max-width: 640px) {
+  input[type="text"],
+  input[type="email"],
+  input[type="password"],
+  input[type="number"],
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
+.tap-zone {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.mobile-scroll {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+
+.mobile-scroll-x {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x;
+  scrollbar-width: none;
+}
+
+.mobile-scroll-x::-webkit-scrollbar {
+  display: none;
+}
+
+@keyframes float {
+  0%, 100% { transform: translateY(0px) rotate(0deg); }
+  50% { transform: translateY(-6px) rotate(1.5deg); }
+}
+
+@keyframes floatUp {
+  0% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -140%) scale(1.25); }
+}
+
+@keyframes pulseGlow {
+  0%, 100% { filter: drop-shadow(0 0 15px rgba(0, 229, 255, 0.4)); }
+  50% { filter: drop-shadow(0 0 30px rgba(0, 229, 255, 0.8)); }
+}
+
+@keyframes shake {
+  0% { transform: translate(1px, 1px) rotate(0deg); }
+  20% { transform: translate(-3px, 0px) rotate(-3deg); }
+  40% { transform: translate(3px, -2px) rotate(3deg); }
+  60% { transform: translate(-1px, 2px) rotate(0deg); }
+  80% { transform: translate(1px, -1px) rotate(1deg); }
+  100% { transform: translate(0, 0) rotate(0deg); }
+}
+
+.animate-float {
+  animation: float 4s ease-in-out infinite;
+}
+
+.animate-pulse-glow {
+  animation: pulseGlow 3s ease-in-out infinite;
+}
+
+.animate-shake {
+  animation: shake 0.4s ease-in-out;
+}
+
+@keyframes eggWobbleSoft {
+  0% { transform: scale(1.06, 0.93) rotate(-5deg); }
+  25% { transform: scale(0.97, 1.03) rotate(4deg); }
+  50% { transform: scale(1.02, 0.98) rotate(-2.5deg); }
+  75% { transform: scale(0.99, 1.01) rotate(1.2deg); }
+  100% { transform: scale(1, 1) rotate(0deg); }
+}
+
+@keyframes eggWobbleHard {
+  0% { transform: scale(1.1, 0.89) rotate(-9deg) translateY(3px); }
+  18% { transform: scale(0.94, 1.06) rotate(8deg) translateY(-4px); }
+  38% { transform: scale(1.04, 0.96) rotate(-6deg); }
+  58% { transform: scale(0.97, 1.03) rotate(4deg); }
+  78% { transform: scale(1.01, 0.99) rotate(-1.8deg); }
+  100% { transform: scale(1, 1) rotate(0deg); }
+}
+
+@keyframes eggIdleTremble {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-1.4deg); }
+  50% { transform: rotate(0deg); }
+  75% { transform: rotate(1.4deg); }
+}
+
+@keyframes eggImpactRing {
+  0% { opacity: 0.9; transform: translate(-50%, -50%) scale(0.25); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.9); }
+}
+
+@keyframes shardFly {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, -50%) translate(0px, 0px) rotate(0deg) scale(1);
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) translate(var(--dx, 60px), var(--dy, 120px)) rotate(var(--rot, 240deg)) scale(0.65);
+  }
+}
+
+@keyframes shellTopFly {
+  0% {
+    opacity: 1;
+    transform: translate(0px, 0px) rotate(0deg);
+  }
+  28% {
+    opacity: 1;
+    transform: translate(-22px, -58px) rotate(-32deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-64px, 70px) rotate(-105deg) scale(0.85);
+  }
+}
+
+@keyframes shellBottomRecoil {
+  0% { transform: translateY(0px) scale(1, 1); }
+  22% { transform: translateY(6px) scale(1.06, 0.92); }
+  55% { transform: translateY(-2px) scale(0.98, 1.02); }
+  100% { transform: translateY(0px) scale(1, 1); }
+}
+
+@keyframes petRiseOut {
+  0% {
+    opacity: 0;
+    transform: translateY(34px) scale(0.35);
+  }
+  55% {
+    opacity: 1;
+    transform: translateY(-18px) scale(1.12);
+  }
+  80% {
+    transform: translateY(-4px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(-10px) scale(1);
+  }
+}
+
+@keyframes crackFlash {
+  0% { opacity: 0.95; transform: scale(0.5); }
+  100% { opacity: 0; transform: scale(2.2); }
+}
+
+@keyframes cardMicroShake {
+  0% { transform: translate(0, 0); }
+  20% { transform: translate(-4px, 2px); }
+  40% { transform: translate(4px, -2px); }
+  60% { transform: translate(-3px, -1px); }
+  80% { transform: translate(2px, 1px); }
+  100% { transform: translate(0, 0); }
+}
+
+.animate-egg-wobble-soft {
+  animation: eggWobbleSoft 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.animate-egg-wobble-hard {
+  animation: eggWobbleHard 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.animate-egg-tremble {
+  animation: eggIdleTremble 0.6s ease-in-out infinite;
+}
+
+.animate-impact-ring {
+  animation: eggImpactRing 0.35s ease-out forwards;
+}
+
+.animate-shard-fly {
+  animation: shardFly var(--dur, 0.65s) cubic-bezier(0.2, 0.65, 0.4, 1) forwards;
+}
+
+.animate-shell-top-fly {
+  animation: shellTopFly 0.85s cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards;
+}
+
+.animate-shell-bottom-recoil {
+  animation: shellBottomRecoil 0.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-pet-rise-out {
+  animation: petRiseOut 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-crack-flash {
+  animation: crackFlash 0.5s ease-out forwards;
+}
+
+.animate-card-micro-shake {
+  animation: cardMicroShake 0.28s ease-out;
+}
+
+.reduce-motion *,
+.reduce-motion *::before,
+.reduce-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
+

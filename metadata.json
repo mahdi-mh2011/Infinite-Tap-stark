@@ -1,0 +1,6 @@
+{
+  "name": "Infinite Tap",
+  "description": "An incremental clicker web game published by STARK, featuring cyber pets, egg hatching, and smooth idle mechanics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
