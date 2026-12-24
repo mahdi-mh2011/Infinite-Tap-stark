@@ -267,6 +267,43 @@ class SoundManager {
       });
     } catch {}
   }
+
+  playWheelTick(enabled: boolean, speedRatio: number = 1) {
+    if (!enabled) return;
+    const ctx = this.getContext();
+    if (!ctx) return;
+
+    try {
+      const now = ctx.currentTime;
+      const clampedSpeed = Math.max(0.15, Math.min(1, speedRatio));
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+
+      osc.type = 'triangle';
+      const pitch = 780 + clampedSpeed * 420;
+      osc.frequency.setValueAtTime(pitch, now);
+      osc.frequency.exponentialRampToValueAtTime(220, now + 0.028);
+
+      const vol = 0.08 + clampedSpeed * 0.07;
+      gain.gain.setValueAtTime(vol, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.03);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+
+      osc.start(now);
+      osc.stop(now + 0.032);
+    } catch {}
+  }
+
+  // Santa music safely disabled
+  startChristmasMusic() {}
+  stopChristmasMusic() {}
+  setChristmasMusic(_enabled: boolean) {}
+  unlockAndSyncMusic(_enabled: boolean) {}
 }
 
 export const soundManager = new SoundManager();
+
+
+

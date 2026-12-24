@@ -1,54 +1,111 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { PetInstance, FloatingTextItem } from '../types';
 import { PET_DEFINITIONS, getRarityLabel } from '../data/pets';
 import { Pet3DIcon } from './Pet3DIcon';
-import { Zap, Shield, Flame, Trophy, Lock } from 'lucide-react';
+import { Zap, Shield, Flame, Trophy, Lock, Coins, ArrowLeft } from 'lucide-react';
 import { LevelInfo, PET_SLOT_UNLOCK_LEVELS } from '../utils/level';
+import { AUTO_TAP_CLICKS_PER_SECOND } from '../utils/subscription';
+import { formatCountdownMMSS } from '../utils/wheel';
+import { getChristmasCountdown } from '../utils/events';
 
 interface HomeTabProps {
   totalTapPower: number;
+  baseTapPower?: number;
   equippedPets: PetInstance[];
   comboMultiplier: number;
   levelInfo: LevelInfo;
   autoTapEnabled?: boolean;
   autoTapRunning?: boolean;
   autoTapRemainingLabel?: string | null;
+  wheelBoostMultiplier?: number;
+  wheelBoostRemainingMs?: number;
+  christmasActive?: boolean;
   onToggleAutoTap?: () => void;
+  onNavigateToExchange?: () => void;
   onTap: (coords: { x: number; y: number }) => void;
   floatingTexts: FloatingTextItem[];
 }
 
 export const HomeTab: React.FC<HomeTabProps> = ({
   totalTapPower,
+  baseTapPower = 2,
   equippedPets,
   comboMultiplier,
   levelInfo,
   autoTapEnabled = false,
   autoTapRunning = false,
   autoTapRemainingLabel = null,
+  wheelBoostMultiplier = 1,
+  wheelBoostRemainingMs = 0,
+  christmasActive = false,
   onToggleAutoTap,
+  onNavigateToExchange,
   onTap,
   floatingTexts,
 }) => {
   const [isPressed, setIsPressed] = useState(false);
+  const [xmasCountdown, setXmasCountdown] = useState(() => getChristmasCountdown());
   const lastPointerDownRef = useRef<number>(0);
   const pressTimeoutRef = useRef<number | null>(null);
+  const buttonPointerIdsRef = useRef<Set<number>>(new Set());
+  const lastAcceptedTapRef = useRef<{
+    at: number;
+    x: number;
+    y: number;
+  }>({ at: 0, x: 0, y: 0 });
+
+  useEffect(() => {
+    if (!christmasActive) return;
+    setXmasCountdown(getChristmasCountdown());
+    const id = window.setInterval(() => setXmasCountdown(getChristmasCountdown()), 1000);
+    return () => window.clearInterval(id);
+  }, [christmasActive]);
 
   const isManualTapLocked = autoTapEnabled && autoTapRunning;
 
-  const triggerButtonTap = (
-    clientX: number | null,
-    clientY: number | null,
-    target: HTMLElement
-  ) => {
+  useEffect(() => {
+    const clearButtonPointer = (pointerId: number) => {
+      if (!buttonPointerIdsRef.current.has(pointerId)) return;
+      buttonPointerIdsRef.current.delete(pointerId);
+      if (buttonPointerIdsRef.current.size === 0) {
+        setIsPressed(false);
+      }
+    };
+
+    const onWindowPointerEnd = (ev: PointerEvent) => {
+      clearButtonPointer(ev.pointerId);
+    };
+
+    const onWindowBlur = () => {
+      buttonPointerIdsRef.current.clear();
+      setIsPressed(false);
+    };
+
+    window.addEventListener('pointerup', onWindowPointerEnd, { passive: true });
+    window.addEventListener('pointercancel', onWindowPointerEnd, { passive: true });
+    window.addEventListener('blur', onWindowBlur);
+
+    return () => {
+      window.removeEventListener('pointerup', onWindowPointerEnd);
+      window.removeEventListener('pointercancel', onWindowPointerEnd);
+      window.removeEventListener('blur', onWindowBlur);
+      if (pressTimeoutRef.current) window.clearTimeout(pressTimeoutRef.current);
+    };
+  }, []);
+
+  const commitButtonTap = (x: number, y: number, holdUntilRelease = false) => {
     if (isManualTapLocked) return;
-    const rect = target.getBoundingClientRect();
-    const x = clientX !== null ? clientX - rect.left : rect.width / 2;
-    const y = clientY !== null ? clientY - rect.top : rect.height / 2;
+    const now = Date.now();
+    lastAcceptedTapRef.current = { at: now, x, y };
 
     setIsPressed(true);
-    if (pressTimeoutRef.current) window.clearTimeout(pressTimeoutRef.current);
-    pressTimeoutRef.current = window.setTimeout(() => setIsPressed(false), 90);
+    if (pressTimeoutRef.current) {
+      window.clearTimeout(pressTimeoutRef.current);
+      pressTimeoutRef.current = null;
+    }
+    if (!holdUntilRelease) {
+      pressTimeoutRef.current = window.setTimeout(() => setIsPressed(false), 90);
+    }
 
     onTap({ x, y });
   };
@@ -56,31 +113,98 @@ export const HomeTab: React.FC<HomeTabProps> = ({
   const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
     if (isManualTapLocked) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    lastPointerDownRef.current = Date.now();
-    triggerButtonTap(e.clientX, e.clientY, e.currentTarget);
+
+    const now = Date.now();
+    const rect = e.currentTarget.getBoundingClientRect();
+    const localX = e.clientX - rect.left;
+    const localY = e.clientY - rect.top;
+
+    if (e.pointerType === 'touch') {
+      const wasIdle = buttonPointerIdsRef.current.size === 0;
+      buttonPointerIdsRef.current.add(e.pointerId);
+
+      // Even if 2+ fingers press at once, keep acting strictly as 1 finger (ignore extra fingers)
+      if (!wasIdle) {
+        e.preventDefault();
+        return;
+      }
+
+      lastPointerDownRef.current = now;
+      setIsPressed(true);
+      if (pressTimeoutRef.current) {
+        window.clearTimeout(pressTimeoutRef.current);
+        pressTimeoutRef.current = null;
+      }
+
+      const prevTap = lastAcceptedTapRef.current;
+      if (prevTap.at > 0) {
+        const dt = now - prevTap.at;
+        const dist = Math.hypot(localX - prevTap.x, localY - prevTap.y);
+        // Alternating multi-finger taps across different spots are throttled to single-finger speed
+        const minInterval = dist > 28 ? 200 : 130;
+        if (dt < minInterval) {
+          return;
+        }
+      }
+
+      commitButtonTap(localX, localY, true);
+      return;
+    }
+
+    // Desktop mouse / pen single-input path
+    if (now - lastAcceptedTapRef.current.at < 130) return;
+    lastPointerDownRef.current = now;
+    commitButtonTap(localX, localY, false);
+  };
+
+  const handlePointerUpOrCancel = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.pointerType !== 'touch') return;
+    buttonPointerIdsRef.current.delete(e.pointerId);
+    if (buttonPointerIdsRef.current.size === 0) {
+      setIsPressed(false);
+    }
   };
 
   const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {
     if (isManualTapLocked) return;
+    if (buttonPointerIdsRef.current.size > 0) return;
     // Prevent double-fire after pointerdown while still supporting keyboard/assistive clicks
     if (Date.now() - lastPointerDownRef.current < 450) return;
-    const isKeyboard = e.detail === 0;
-    triggerButtonTap(
-      isKeyboard ? null : e.clientX,
-      isKeyboard ? null : e.clientY,
-      e.currentTarget
-    );
+    if (e.detail !== 0) return;
+    if (Date.now() - lastAcceptedTapRef.current.at < 130) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    commitButtonTap(rect.width / 2, rect.height / 2, false);
   };
 
   return (
-    <div className="flex-1 w-full pb-3 pt-2.5 px-3 flex flex-col items-center justify-between rounded-3xl bg-gradient-to-b from-[#E0F2FE] via-[#FEF3C7]/45 to-[#ECFDF5]/65 border-2 border-amber-300/60 shadow-lg select-none">
+    <div
+      className={`min-h-full shrink-0 w-full pb-3 pt-2 px-3 flex flex-col items-center justify-between gap-1.5 rounded-3xl border-2 shadow-lg select-none touch-pan-y ${
+        christmasActive
+          ? 'bg-gradient-to-b from-sky-100 via-rose-50/85 to-emerald-100/80 border-red-300/80'
+          : 'bg-gradient-to-b from-[#E0F2FE] via-[#FEF3C7]/45 to-[#ECFDF5]/65 border-amber-300/60'
+      }`}
+    >
+      {christmasActive && xmasCountdown.active && (
+        <div className="w-full mb-1.5 bg-gradient-to-r from-red-700 via-rose-700 to-emerald-800 border border-amber-300/80 rounded-2xl px-2.5 py-1.5 flex items-center justify-between gap-2 text-white shadow-sm">
+          <div className="flex items-center gap-1.5 min-w-0 text-[10.5px] font-black">
+            <span className="shrink-0">🎄</span>
+            <span className="truncate">حدث الكرسمس · ينتهي 1/1</span>
+          </div>
+          <span className="px-2 py-0.5 rounded-xl bg-black/25 border border-amber-300/50 text-[10px] font-mono font-black text-amber-200 tabular-nums shrink-0" dir="ltr">
+            {xmasCountdown.shortLabel}
+          </span>
+        </div>
+      )}
+
       {/* Compact Stats Summary Bar */}
       <div className="w-full grid grid-cols-2 gap-2">
         <div className="bg-[#FEF3C7] border-2 border-amber-400 rounded-2xl px-2.5 py-2 flex items-center justify-between shadow-sm">
           <div>
-            <span className="text-[10px] text-amber-800 font-bold block leading-tight">قوة النقرة</span>
+            <span className="text-[10px] text-amber-800 font-bold block leading-tight">
+              قوة النقرة <span className="font-black text-amber-900">(×{baseTapPower})</span>
+            </span>
             <span className="text-sm font-black text-amber-950 font-mono leading-tight">
-              +{Math.round(totalTapPower * comboMultiplier * 10) / 10}
+              +{Math.round(totalTapPower * baseTapPower * comboMultiplier * 10) / 10}
             </span>
           </div>
           <div className="w-7 h-7 rounded-lg bg-amber-400/30 border border-amber-500 flex items-center justify-center text-amber-800 shrink-0">
@@ -122,6 +246,47 @@ export const HomeTab: React.FC<HomeTabProps> = ({
           />
         </div>
       </div>
+
+      {/* Dedicated Convert Points to Cash Shortcut */}
+      {onNavigateToExchange && (
+        <button
+          type="button"
+          onClick={onNavigateToExchange}
+          className="w-full mt-1.5 bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 hover:from-emerald-500 hover:to-teal-500 active:scale-[0.98] text-white rounded-2xl px-3 py-1.5 flex items-center justify-between border-2 border-emerald-400 shadow-sm cursor-pointer transition group"
+        >
+          <div className="flex items-center gap-2">
+            <div className="w-6 h-6 rounded-lg bg-emerald-800/70 border border-emerald-300/60 flex items-center justify-center shrink-0">
+              <Coins className="w-3.5 h-3.5 text-amber-300" />
+            </div>
+            <div className="text-right">
+              <span className="text-[10.5px] font-black leading-tight flex items-center gap-1">
+                <span>تحويل النقاط إلى فلوس 💵</span>
+                <span className="text-[8.5px] bg-amber-400 text-slate-950 px-1 py-0.2 rounded font-black font-mono">100 = $1</span>
+              </span>
+              <span className="text-[9px] text-emerald-100 font-bold block">
+                اضغط هنا لفتح القائمة المخصصة لتحويل النقاط
+              </span>
+            </div>
+          </div>
+          <div className="flex items-center gap-1 text-[10px] font-black bg-white text-emerald-900 px-2 py-0.5 rounded-xl shadow-xs group-hover:bg-amber-100 transition shrink-0">
+            <span>فتح القائمة</span>
+            <ArrowLeft className="w-3 h-3" />
+          </div>
+        </button>
+      )}
+
+      {/* Active Lucky Wheel Boost Badge (shown only while temporary boost is running) */}
+      {wheelBoostMultiplier > 1 && wheelBoostRemainingMs > 0 && (
+        <div className="w-full mt-1.5 flex items-center justify-center">
+          <div className="h-7 px-3 rounded-full bg-indigo-600 border border-indigo-400 text-white shadow-sm flex items-center gap-2 text-[10.5px] font-black">
+            <Zap className="w-3 h-3 fill-amber-300 text-amber-300 shrink-0" />
+            <span>مضاعفة العجلة ×{wheelBoostMultiplier}</span>
+            <span className="font-mono tabular-nums text-amber-200">
+              {formatCountdownMMSS(wheelBoostRemainingMs)}
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* Compact Auto-Tap Switch Row (only shown when subscription is active) */}
       {autoTapEnabled && onToggleAutoTap && (
@@ -173,12 +338,20 @@ export const HomeTab: React.FC<HomeTabProps> = ({
         <div className="relative flex items-center justify-center">
           <div
             className={`absolute w-[min(60vw,236px)] h-[min(60vw,236px)] rounded-full border-[3px] pointer-events-none ${
-              isManualTapLocked ? 'border-emerald-400/50 animate-pulse' : 'border-amber-400/25'
+              isManualTapLocked
+                ? 'border-emerald-400/50 animate-pulse'
+                : christmasActive
+                  ? 'border-emerald-500/35'
+                  : 'border-amber-400/25'
             }`}
           ></div>
           <div
             className={`absolute w-[min(54vw,212px)] h-[min(54vw,212px)] rounded-full border-[3px] pointer-events-none ${
-              isManualTapLocked ? 'border-teal-400/45' : 'border-cyan-400/25'
+              isManualTapLocked
+                ? 'border-teal-400/45'
+                : christmasActive
+                  ? 'border-amber-400/40'
+                  : 'border-cyan-400/25'
             }`}
           ></div>
 
@@ -186,20 +359,32 @@ export const HomeTab: React.FC<HomeTabProps> = ({
             type="button"
             disabled={isManualTapLocked}
             onPointerDown={handlePointerDown}
+            onPointerUp={handlePointerUpOrCancel}
+            onPointerCancel={handlePointerUpOrCancel}
             onClick={handleClick}
             onContextMenu={(e) => e.preventDefault()}
             aria-label={isManualTapLocked ? 'التكبيس التلقائي يعمل - الضغط اليدوي مقفل' : 'اضغط للربح'}
-            style={{ WebkitTapHighlightColor: 'transparent' }}
+            style={{ WebkitTapHighlightColor: 'transparent', touchAction: 'none' }}
             className={`tap-zone relative w-[min(48vw,192px)] h-[min(48vw,192px)] rounded-full border-4 border-white flex items-center justify-center focus:outline-none focus-visible:ring-4 focus-visible:ring-cyan-400 transition-transform duration-75 ${
               isManualTapLocked
                 ? 'bg-gradient-to-br from-emerald-400 via-teal-500 to-emerald-600 cursor-not-allowed translate-y-0 scale-100 shadow-[0_6px_0_#065f46,0_12px_22px_rgba(16,185,129,0.4)]'
-                : isPressed
-                  ? 'bg-gradient-to-br from-amber-300 via-amber-500 to-yellow-600 cursor-pointer translate-y-2 scale-93 shadow-[0_2px_0_#b45309,0_6px_14px_rgba(245,158,11,0.5)]'
-                  : 'bg-gradient-to-br from-amber-300 via-amber-500 to-yellow-600 cursor-pointer translate-y-0 scale-100 shadow-[0_9px_0_#b45309,0_16px_26px_rgba(245,158,11,0.4)]'
+                : christmasActive
+                  ? isPressed
+                    ? 'bg-gradient-to-br from-red-500 via-rose-600 to-red-700 cursor-pointer translate-y-2 scale-93 shadow-[0_2px_0_#7f1d1d,0_6px_14px_rgba(220,38,38,0.48)]'
+                    : 'bg-gradient-to-br from-red-500 via-rose-600 to-red-700 cursor-pointer translate-y-0 scale-100 shadow-[0_9px_0_#7f1d1d,0_16px_26px_rgba(220,38,38,0.42)]'
+                  : isPressed
+                    ? 'bg-gradient-to-br from-amber-300 via-amber-500 to-yellow-600 cursor-pointer translate-y-2 scale-93 shadow-[0_2px_0_#b45309,0_6px_14px_rgba(245,158,11,0.5)]'
+                    : 'bg-gradient-to-br from-amber-300 via-amber-500 to-yellow-600 cursor-pointer translate-y-0 scale-100 shadow-[0_9px_0_#b45309,0_16px_26px_rgba(245,158,11,0.4)]'
             }`}
           >
             {/* Inner Glossy Highlight */}
-            <div className="absolute inset-2.5 rounded-full bg-gradient-to-tr from-yellow-200/35 via-amber-400/15 to-white/45 pointer-events-none"></div>
+            <div
+              className={`absolute inset-2.5 rounded-full bg-gradient-to-tr pointer-events-none ${
+                christmasActive
+                  ? 'from-amber-300/25 via-rose-300/15 to-white/45'
+                  : 'from-yellow-200/35 via-amber-400/15 to-white/45'
+              }`}
+            ></div>
 
             <div className="flex flex-col items-center justify-center z-10 pointer-events-none px-3 text-center">
               {isManualTapLocked ? (
@@ -210,7 +395,10 @@ export const HomeTab: React.FC<HomeTabProps> = ({
                   <span className="text-xs font-black text-white leading-tight drop-shadow-[0_2px_3px_rgba(0,0,0,0.35)]">
                     التكبيس التلقائي يعمل
                   </span>
-                  <span className="text-[10px] font-bold text-emerald-100 mt-0.5 flex items-center gap-1">
+                  <span className="mt-1 px-2 py-0.5 rounded-full bg-white/25 border border-white/40 text-[10px] font-black text-yellow-100 font-mono">
+                    {AUTO_TAP_CLICKS_PER_SECOND} ضغطات/ث
+                  </span>
+                  <span className="text-[10px] font-bold text-emerald-100 mt-1 flex items-center gap-1">
                     <Lock className="w-3 h-3" />
                     <span>الضغط اليدوي متوقف</span>
                   </span>
@@ -218,7 +406,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({
               ) : (
                 <>
                   <span className="text-5xl sm:text-6xl select-none drop-shadow-[0_4px_10px_rgba(0,0,0,0.28)]">
-                    🪙🎁
+                    {christmasActive ? '🎅🎄' : '🪙🎁'}
                   </span>
                   <span className="text-sm font-black text-white mt-1.5 tracking-wide drop-shadow-[0_2px_3px_rgba(0,0,0,0.35)]">
                     اضغط هنا!

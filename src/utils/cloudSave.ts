@@ -1,11 +1,14 @@
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
   limit,
   onSnapshot,
+  orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -13,8 +16,9 @@ import {
 } from 'firebase/firestore';
 import { User as FirebaseUser } from 'firebase/auth';
 import { db, handleFirestoreError, OperationType } from '../firebase';
-import { INITIAL_QUESTS } from '../data/pets';
-import { PlayerStats } from '../types';
+import { INITIAL_QUESTS, PET_DEFINITIONS, VALID_PET_ID_SET, getRequiredLevelForPet } from '../data/pets';
+import { PetInstance, PlayerStats } from '../types';
+import { getLevelInfo } from './level';
 
 export const ADMIN_EMAIL = 'jafarmhmd04@gmail.com';
 
@@ -50,6 +54,7 @@ export function sanitizeEmail(raw: string | null | undefined): string {
 
 export interface CloudPlayerRecord {
   uid: string;
+  starkId: string;
   displayName: string;
   email: string;
   points: number;
@@ -63,6 +68,10 @@ export interface CloudPlayerRecord {
   banned: boolean;
   banReason: string;
   updatedAtMs: number;
+}
+
+export function isValidStarkId(raw: string | null | undefined): raw is string {
+  return typeof raw === 'string' && /^\d{4}$/.test(raw.trim());
 }
 
 export interface SiteConfigState {
@@ -147,6 +156,9 @@ export async function loadCloudPlayer(uid: string): Promise<Record<string, unkno
   }
 }
 
+const cachedStarkIdByUid = new Map<string, string>();
+const cachedStarkLevelByUid = new Map<string, number>();
+
 export async function createCloudPlayer(
   uid: string,
   displayName: string,
@@ -155,13 +167,38 @@ export async function createCloudPlayer(
 ): Promise<void> {
   const path = `players/${uid}`;
   try {
+    const cleanData = sanitizePlayerData(state, displayName, email);
+    const currentLevel = Math.max(
+      1,
+      Math.min(100000, Math.floor(getLevelInfo(cleanData.totalPointsEarned).level))
+    );
     const payload = {
       uid,
-      ...sanitizePlayerData(state, displayName, email),
+      ...cleanData,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
     await setDoc(doc(db, 'players', uid), payload);
+    const knownStarkId = cachedStarkIdByUid.get(uid);
+    if (knownStarkId && cachedStarkLevelByUid.get(uid) !== currentLevel) {
+      cachedStarkLevelByUid.set(uid, currentLevel);
+      void updateDoc(doc(db, 'starkDirectory', knownStarkId), {
+        displayName: cleanData.displayName,
+        level: currentLevel,
+        updatedAt: serverTimestamp(),
+      }).catch(() => {});
+    }
+    if ((email ?? '').toLowerCase() === ADMIN_EMAIL) {
+      void deleteDoc(doc(db, 'leaderboard', uid)).catch(() => {});
+    } else if (!state.banned) {
+      void syncLeaderboardEntry({
+        uid,
+        displayName: cleanData.displayName,
+        starkId: knownStarkId ?? '',
+        totalPointsEarned: cleanData.totalPointsEarned,
+        email,
+      }).catch(() => {});
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
   }
@@ -175,11 +212,36 @@ export async function updateCloudPlayer(
 ): Promise<void> {
   const path = `players/${uid}`;
   try {
+    const cleanData = sanitizePlayerData(state, displayName, email);
+    const currentLevel = Math.max(
+      1,
+      Math.min(100000, Math.floor(getLevelInfo(cleanData.totalPointsEarned).level))
+    );
     const payload = {
-      ...sanitizePlayerData(state, displayName, email),
+      ...cleanData,
       updatedAt: serverTimestamp(),
     };
     await updateDoc(doc(db, 'players', uid), payload);
+    const knownStarkId = cachedStarkIdByUid.get(uid);
+    if (knownStarkId && cachedStarkLevelByUid.get(uid) !== currentLevel) {
+      cachedStarkLevelByUid.set(uid, currentLevel);
+      void updateDoc(doc(db, 'starkDirectory', knownStarkId), {
+        displayName: cleanData.displayName,
+        level: currentLevel,
+        updatedAt: serverTimestamp(),
+      }).catch(() => {});
+    }
+    if ((email ?? '').toLowerCase() === ADMIN_EMAIL) {
+      void deleteDoc(doc(db, 'leaderboard', uid)).catch(() => {});
+    } else if (!state.banned) {
+      void syncLeaderboardEntry({
+        uid,
+        displayName: cleanData.displayName,
+        starkId: knownStarkId ?? '',
+        totalPointsEarned: cleanData.totalPointsEarned,
+        email,
+      }).catch(() => {});
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -199,6 +261,7 @@ export async function listAllCloudPlayersForAdmin(): Promise<CloudPlayerRecord[]
         : {}) as Record<string, unknown>;
       return {
         uid: typeof data.uid === 'string' ? data.uid : d.id,
+        starkId: isValidStarkId(data.starkId as string) ? String(data.starkId) : '',
         displayName: typeof data.displayName === 'string' ? data.displayName : 'لاعب STARK',
         email: typeof data.email === 'string' ? data.email : '',
         points: safeNumber(data.points, MAX_POINTS),
@@ -252,6 +315,113 @@ export async function adminGrantCurrency(
     return { cash: nextCash, points: nextPoints, totalPointsEarned: nextTotalEarned };
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export function subscribeMyCloudPlayer(
+  uid: string,
+  onUpdate: (data: Record<string, unknown>, hasPendingWrites: boolean) => void
+): () => void {
+  const ref = doc(db, 'players', uid);
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (!snap.exists()) return;
+      onUpdate(snap.data() as Record<string, unknown>, snap.metadata.hasPendingWrites);
+    },
+    () => {
+      // Ignore transient listener errors; initial load & manual refresh still work
+    }
+  );
+}
+
+export async function adminGiftPetByUid(
+  targetUid: string,
+  petId: string,
+  isGolden = false
+): Promise<{ petsCount: number; instanceId: string }> {
+  const cleanPetId = String(petId || '').trim();
+  if (!VALID_PET_ID_SET.has(cleanPetId)) {
+    throw new Error('معرف الـ Pet غير صالح.');
+  }
+  const path = `players/${targetUid}`;
+  try {
+    const snap = await getDoc(doc(db, 'players', targetUid));
+    if (!snap.exists()) {
+      throw new Error('لم يتم العثور على بيانات اللاعب.');
+    }
+    const data = snap.data() as Record<string, unknown>;
+    const existingPets = Array.isArray(data.pets) ? (data.pets as PetInstance[]) : [];
+    const instanceId = `gift_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+    const newPet: PetInstance = {
+      instanceId,
+      petId: cleanPetId,
+      isGolden: Boolean(isGolden),
+      obtainedAt: Date.now(),
+    };
+    const nextPets = [...existingPets, newPet].slice(-MAX_PETS).map((p) => ({
+      instanceId: String(p.instanceId || '').slice(0, 64),
+      petId: String(p.petId || '').slice(0, 64),
+      isGolden: Boolean(p.isGolden),
+      obtainedAt:
+        typeof p.obtainedAt === 'number' && Number.isFinite(p.obtainedAt)
+          ? p.obtainedAt
+          : Date.now(),
+    }));
+    await updateDoc(doc(db, 'players', targetUid), {
+      pets: nextPets,
+      updatedAt: serverTimestamp(),
+    });
+    return { petsCount: nextPets.length, instanceId };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function adminGiftPetByEmail(
+  rawEmail: string,
+  petId: string,
+  isGolden = false
+): Promise<CloudPlayerRecord | null> {
+  const cleanEmail = sanitizeEmail(rawEmail);
+  if (!cleanEmail) return null;
+  const path = 'players';
+  try {
+    const q = query(collection(db, path), where('email', '==', cleanEmail), limit(1));
+    const snap = await getDocs(q);
+    if (snap.empty) return null;
+    const d = snap.docs[0];
+    const data = d.data() as Record<string, unknown>;
+    const targetUid = typeof data.uid === 'string' ? data.uid : d.id;
+    const res = await adminGiftPetByUid(targetUid, petId, isGolden);
+    const ts = data.updatedAt as { toMillis?: () => number } | undefined;
+    const statsObj = (data.stats && typeof data.stats === 'object'
+      ? data.stats
+      : {}) as Record<string, unknown>;
+    return {
+      uid: targetUid,
+      starkId: isValidStarkId(data.starkId as string) ? String(data.starkId) : '',
+      displayName: typeof data.displayName === 'string' ? data.displayName : 'لاعب STARK',
+      email: typeof data.email === 'string' ? data.email : cleanEmail,
+      points: safeNumber(data.points, MAX_POINTS),
+      totalPointsEarned: safeNumber(data.totalPointsEarned, MAX_POINTS),
+      cash: safeNumber(data.cash, MAX_CASH),
+      petsCount: res.petsCount,
+      equippedPetIds: Array.isArray(data.equippedPetIds)
+        ? data.equippedPetIds.filter((x): x is string => typeof x === 'string').slice(0, 4)
+        : [],
+      eggsHatched: safeNumber(statsObj.eggsHatched, MAX_POINTS),
+      autoTapEnabled: Boolean(data.autoTapEnabled),
+      autoTapExpiresAt:
+        typeof data.autoTapExpiresAt === 'number' && Number.isFinite(data.autoTapExpiresAt) && data.autoTapExpiresAt > 0
+          ? data.autoTapExpiresAt
+          : null,
+      banned: Boolean(data.banned),
+      banReason: typeof data.banReason === 'string' ? data.banReason : '',
+      updatedAtMs: ts && typeof ts.toMillis === 'function' ? ts.toMillis() : Date.now(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
   }
 }
 
@@ -361,6 +531,7 @@ export async function adminGiftAutoTapByEmail(
       : {}) as Record<string, unknown>;
     return {
       uid: targetUid,
+      starkId: isValidStarkId(data.starkId as string) ? String(data.starkId) : '',
       displayName: typeof data.displayName === 'string' ? data.displayName : 'لاعب STARK',
       email: typeof data.email === 'string' ? data.email : cleanEmail,
       points: safeNumber(data.points, MAX_POINTS),
@@ -401,6 +572,7 @@ export async function adminFindPlayerByEmail(
       : {}) as Record<string, unknown>;
     return {
       uid: typeof data.uid === 'string' ? data.uid : d.id,
+      starkId: isValidStarkId(data.starkId as string) ? String(data.starkId) : '',
       displayName: typeof data.displayName === 'string' ? data.displayName : 'لاعب STARK',
       email: typeof data.email === 'string' ? data.email : cleanEmail,
       points: safeNumber(data.points, MAX_POINTS),
@@ -486,3 +658,813 @@ export async function adminUpdateSiteConfig(
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
+
+export type SupportTicketStatus = 'pending' | 'replied' | 'closed';
+
+export interface SupportTicketRecord {
+  id: string;
+  uid: string;
+  email: string;
+  name: string;
+  message: string;
+  adminReply: string;
+  status: SupportTicketStatus;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+function mapSupportTicket(id: string, data: Record<string, unknown>): SupportTicketRecord {
+  const createdTs = data.createdAt as { toMillis?: () => number } | undefined;
+  const updatedTs = data.updatedAt as { toMillis?: () => number } | undefined;
+  const rawStatus = data.status;
+  const status: SupportTicketStatus =
+    rawStatus === 'replied' || rawStatus === 'closed' ? rawStatus : 'pending';
+  return {
+    id,
+    uid: typeof data.uid === 'string' ? data.uid : '',
+    email: typeof data.email === 'string' ? data.email : '',
+    name: typeof data.name === 'string' ? data.name : 'لاعب STARK',
+    message: typeof data.message === 'string' ? data.message : '',
+    adminReply: typeof data.adminReply === 'string' ? data.adminReply : '',
+    status,
+    createdAtMs: createdTs && typeof createdTs.toMillis === 'function' ? createdTs.toMillis() : 0,
+    updatedAtMs: updatedTs && typeof updatedTs.toMillis === 'function' ? updatedTs.toMillis() : 0,
+  };
+}
+
+export async function createSupportTicket(
+  uid: string,
+  email: string | null | undefined,
+  name: string | null | undefined,
+  message: string
+): Promise<string> {
+  const ticketRef = doc(collection(db, 'supportTickets'));
+  const path = `supportTickets/${ticketRef.id}`;
+  try {
+    await setDoc(ticketRef, {
+      uid,
+      email: sanitizeEmail(email) || 'no-email@stark.game',
+      name: sanitizeDisplayName(name),
+      message: String(message || '').trim().slice(0, 500) || 'طلب التواصل مع موظف دعم',
+      adminReply: '',
+      status: 'pending',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return ticketRef.id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export function subscribeMySupportTickets(
+  uid: string,
+  onUpdate: (tickets: SupportTicketRecord[]) => void,
+  onError?: () => void
+): () => void {
+  const q = query(collection(db, 'supportTickets'), where('uid', '==', uid), limit(10));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs.map((d) =>
+        mapSupportTicket(d.id, d.data() as Record<string, unknown>)
+      );
+      list.sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+      onUpdate(list);
+    },
+    () => {
+      onError?.();
+    }
+  );
+}
+
+export async function adminListSupportTickets(): Promise<SupportTicketRecord[]> {
+  const path = 'supportTickets';
+  try {
+    const q = query(collection(db, path), limit(50));
+    const snap = await getDocs(q);
+    const list = snap.docs.map((d) =>
+      mapSupportTicket(d.id, d.data() as Record<string, unknown>)
+    );
+    list.sort((a, b) => {
+      if (a.status === 'pending' && b.status !== 'pending') return -1;
+      if (a.status !== 'pending' && b.status === 'pending') return 1;
+      return b.updatedAtMs - a.updatedAtMs;
+    });
+    return list;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export function adminSubscribeSupportTickets(
+  onUpdate: (tickets: SupportTicketRecord[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const q = query(collection(db, 'supportTickets'), limit(50));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs.map((d) =>
+        mapSupportTicket(d.id, d.data() as Record<string, unknown>)
+      );
+      list.sort((a, b) => {
+        if (a.status === 'pending' && b.status !== 'pending') return -1;
+        if (a.status !== 'pending' && b.status === 'pending') return 1;
+        return b.updatedAtMs - a.updatedAtMs;
+      });
+      onUpdate(list);
+    },
+    (err) => {
+      onError?.(err);
+    }
+  );
+}
+
+export async function adminReplySupportTicket(
+  ticketId: string,
+  adminReply: string,
+  status: 'replied' | 'closed' = 'replied'
+): Promise<void> {
+  const path = `supportTickets/${ticketId}`;
+  try {
+    await updateDoc(doc(db, 'supportTickets', ticketId), {
+      adminReply: String(adminReply || '').trim().slice(0, 1000),
+      status,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+// =========================================================================
+// STARK Account 4-Digit ID Directory & Atomic Friend Transfers
+// =========================================================================
+
+export interface StarkPublicProfile {
+  starkId: string;
+  uid: string;
+  displayName: string;
+  level: number;
+}
+
+export interface FriendTransferRecord {
+  id: string;
+  senderUid: string;
+  senderStarkId: string;
+  senderName: string;
+  recipientUid: string;
+  recipientStarkId: string;
+  recipientName: string;
+  type: 'cash' | 'pet';
+  cashAmount: number;
+  pet: PetInstance | null;
+  status: 'pending' | 'claimed';
+  createdAtMs: number;
+  claimedAtMs: number | null;
+}
+
+function generateRandom4DigitId(): string {
+  return String(Math.floor(1000 + Math.random() * 9000));
+}
+
+export async function ensurePlayerStarkId(
+  uid: string,
+  displayName: string,
+  level = 1
+): Promise<string> {
+  const safeName = sanitizeDisplayName(displayName);
+  const safeLevel = Math.max(1, Math.min(100000, Math.floor(level || 1)));
+  const playerRef = doc(db, 'players', uid);
+
+  const playerSnap = await getDoc(playerRef);
+  if (playerSnap.exists()) {
+    const existingData = playerSnap.data() as Record<string, unknown>;
+    const existingStarkId =
+      typeof existingData.starkId === 'string' ? existingData.starkId.trim() : '';
+    if (isValidStarkId(existingStarkId)) {
+      cachedStarkIdByUid.set(uid, existingStarkId);
+      cachedStarkLevelByUid.set(uid, safeLevel);
+      const dirRef = doc(db, 'starkDirectory', existingStarkId);
+      const dirSnap = await getDoc(dirRef);
+      if (!dirSnap.exists()) {
+        await setDoc(dirRef, {
+          starkId: existingStarkId,
+          uid,
+          displayName: safeName,
+          level: safeLevel,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        const dirData = dirSnap.data() as Record<string, unknown>;
+        if (dirData.uid === uid && (dirData.displayName !== safeName || dirData.level !== safeLevel)) {
+          await updateDoc(dirRef, {
+            displayName: safeName,
+            level: safeLevel,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+      return existingStarkId;
+    }
+  }
+
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const candidate = generateRandom4DigitId();
+    const dirRef = doc(db, 'starkDirectory', candidate);
+    try {
+      const assigned = await runTransaction(db, async (tx) => {
+        const pSnap = await tx.get(playerRef);
+        if (!pSnap.exists()) {
+          throw new Error('PLAYER_DOC_MISSING');
+        }
+        const pData = pSnap.data() as Record<string, unknown>;
+        const currentId = typeof pData.starkId === 'string' ? pData.starkId.trim() : '';
+        if (isValidStarkId(currentId)) {
+          return currentId;
+        }
+        const dSnap = await tx.get(dirRef);
+        if (dSnap.exists()) {
+          throw new Error('STARK_ID_COLLISION');
+        }
+
+        tx.set(dirRef, {
+          starkId: candidate,
+          uid,
+          displayName: safeName,
+          level: safeLevel,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        tx.update(playerRef, {
+          starkId: candidate,
+          updatedAt: serverTimestamp(),
+        });
+        return candidate;
+      });
+      cachedStarkIdByUid.set(uid, assigned);
+      cachedStarkLevelByUid.set(uid, safeLevel);
+      return assigned;
+    } catch (err) {
+      if (err instanceof Error && err.message === 'STARK_ID_COLLISION') {
+        continue;
+      }
+      handleFirestoreError(err, OperationType.WRITE, `starkDirectory/${candidate}`);
+    }
+  }
+
+  throw new Error('تعذر توليد معرف STARK فريد الآن، يرجى المحاولة مرة أخرى.');
+}
+
+export async function lookupFriendByStarkId(
+  rawStarkId: string
+): Promise<StarkPublicProfile | null> {
+  const cleanId = String(rawStarkId || '').trim();
+  if (!isValidStarkId(cleanId)) return null;
+  const path = `starkDirectory/${cleanId}`;
+  try {
+    const snap = await getDoc(doc(db, 'starkDirectory', cleanId));
+    if (!snap.exists()) return null;
+    const data = snap.data() as Record<string, unknown>;
+    const uid = typeof data.uid === 'string' ? data.uid : '';
+    const displayName =
+      typeof data.displayName === 'string' && data.displayName.trim()
+        ? data.displayName.trim()
+        : 'لاعب STARK';
+    if (!uid) return null;
+
+    let friendLevel =
+      typeof data.level === 'number' && Number.isFinite(data.level) && data.level >= 1
+        ? Math.floor(data.level)
+        : 0;
+
+    if (friendLevel < 1) {
+      try {
+        const lbSnap = await getDoc(doc(db, 'leaderboard', uid));
+        if (lbSnap.exists()) {
+          const lbData = lbSnap.data() as Record<string, unknown>;
+          if (typeof lbData.level === 'number' && Number.isFinite(lbData.level) && lbData.level >= 1) {
+            friendLevel = Math.floor(lbData.level);
+          } else if (typeof lbData.totalPointsEarned === 'number') {
+            friendLevel = getLevelInfo(lbData.totalPointsEarned).level;
+          }
+        }
+      } catch {
+        // Fallback safely to level 1 if leaderboard entry is absent
+      }
+    }
+
+    return {
+      starkId: cleanId,
+      uid,
+      displayName,
+      level: Math.max(1, friendLevel || 1),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+function mapTransferDoc(id: string, data: Record<string, unknown>): FriendTransferRecord {
+  const createdTs = data.createdAt as { toMillis?: () => number } | undefined;
+  const claimedTs = data.claimedAt as { toMillis?: () => number } | undefined;
+  const rawPet =
+    data.pet && typeof data.pet === 'object' ? (data.pet as Record<string, unknown>) : null;
+  return {
+    id,
+    senderUid: typeof data.senderUid === 'string' ? data.senderUid : '',
+    senderStarkId: typeof data.senderStarkId === 'string' ? data.senderStarkId : '',
+    senderName: typeof data.senderName === 'string' ? data.senderName : 'لاعب STARK',
+    recipientUid: typeof data.recipientUid === 'string' ? data.recipientUid : '',
+    recipientStarkId: typeof data.recipientStarkId === 'string' ? data.recipientStarkId : '',
+    recipientName: typeof data.recipientName === 'string' ? data.recipientName : 'لاعب STARK',
+    type: data.type === 'pet' ? 'pet' : 'cash',
+    cashAmount: safeNumber(data.cashAmount, MAX_CASH),
+    pet:
+      rawPet && typeof rawPet.petId === 'string'
+        ? {
+            instanceId: String(rawPet.instanceId || ''),
+            petId: String(rawPet.petId),
+            isGolden: Boolean(rawPet.isGolden),
+            obtainedAt:
+              typeof rawPet.obtainedAt === 'number' && Number.isFinite(rawPet.obtainedAt)
+                ? rawPet.obtainedAt
+                : Date.now(),
+          }
+        : null,
+    status: data.status === 'claimed' ? 'claimed' : 'pending',
+    createdAtMs: createdTs && typeof createdTs.toMillis === 'function' ? createdTs.toMillis() : Date.now(),
+    claimedAtMs:
+      claimedTs && typeof claimedTs.toMillis === 'function' ? claimedTs.toMillis() : null,
+  };
+}
+
+export async function sendTransferToFriend(params: {
+  senderUid: string;
+  senderStarkId: string;
+  senderName: string;
+  recipientStarkId: string;
+  type: 'cash' | 'pet';
+  cashAmount?: number;
+  petInstanceId?: string;
+}): Promise<{
+  transfer: FriendTransferRecord;
+  nextSenderCash: number;
+  nextSenderPets: PetInstance[];
+}> {
+  const cleanRecipientStarkId = String(params.recipientStarkId || '').trim();
+  if (!isValidStarkId(cleanRecipientStarkId)) {
+    throw new Error('يرجى إدخال معرف STARK مكون من 4 أرقام صحيحة.');
+  }
+  if (!isValidStarkId(params.senderStarkId)) {
+    throw new Error('معرف STARK الخاص بك غير جاهز بعد.');
+  }
+  if (cleanRecipientStarkId === params.senderStarkId) {
+    throw new Error('لا يمكنك الإرسال إلى حسابك الشخصي.');
+  }
+
+  const transferRef = doc(collection(db, 'transfers'));
+  const senderRef = doc(db, 'players', params.senderUid);
+  const recipientDirRef = doc(db, 'starkDirectory', cleanRecipientStarkId);
+
+  try {
+    const result = await runTransaction(db, async (tx) => {
+      const [senderSnap, recipientDirSnap] = await Promise.all([
+        tx.get(senderRef),
+        tx.get(recipientDirRef),
+      ]);
+
+      if (!senderSnap.exists()) {
+        throw new Error('تعذر العثور على بيانات حسابك السحابي.');
+      }
+      if (!recipientDirSnap.exists()) {
+        throw new Error('لم يتم العثور على صديق بهذا المعرف.');
+      }
+
+      const senderData = senderSnap.data() as Record<string, unknown>;
+      if (senderData.banned === true) {
+        throw new Error('لا يمكنك إرسال الهدايا أثناء حظر الحساب.');
+      }
+
+      const dirData = recipientDirSnap.data() as Record<string, unknown>;
+      const recipientUid = typeof dirData.uid === 'string' ? dirData.uid : '';
+      const recipientName = sanitizeDisplayName(
+        typeof dirData.displayName === 'string' ? dirData.displayName : 'لاعب STARK'
+      );
+      if (!recipientUid || recipientUid === params.senderUid) {
+        throw new Error('لا يمكنك الإرسال إلى هذا الحساب.');
+      }
+
+      // Resolve recipient level before any transaction writes (Firestore requires reads before writes)
+      let recipientLevel =
+        typeof dirData.level === 'number' && Number.isFinite(dirData.level) && dirData.level >= 1
+          ? Math.floor(dirData.level)
+          : 0;
+      if (params.type === 'pet' && recipientLevel < 1) {
+        const recipientLbSnap = await tx.get(doc(db, 'leaderboard', recipientUid));
+        if (recipientLbSnap.exists()) {
+          const lbData = recipientLbSnap.data() as Record<string, unknown>;
+          if (typeof lbData.level === 'number' && Number.isFinite(lbData.level) && lbData.level >= 1) {
+            recipientLevel = Math.floor(lbData.level);
+          } else if (typeof lbData.totalPointsEarned === 'number') {
+            recipientLevel = getLevelInfo(lbData.totalPointsEarned).level;
+          }
+        }
+      }
+      const resolvedRecipientLevel = Math.max(1, recipientLevel || 1);
+
+      const currentCash = safeNumber(senderData.cash, MAX_CASH);
+      const currentPets = Array.isArray(senderData.pets)
+        ? (senderData.pets as PetInstance[])
+        : [];
+      const currentEquipped = Array.isArray(senderData.equippedPetIds)
+        ? (senderData.equippedPetIds as string[])
+        : [];
+
+      const safeSenderName = sanitizeDisplayName(params.senderName);
+      let nextCash = currentCash;
+      let nextPets = currentPets;
+      let sentCashAmount = 0;
+      let sentPet: PetInstance | null = null;
+
+      if (params.type === 'cash') {
+        const cleanAmount = Math.round((Number(params.cashAmount) || 0) * 100) / 100;
+        if (!Number.isFinite(cleanAmount) || cleanAmount < 1) {
+          throw new Error('أدخل مبلغاً لا يقل عن $1.');
+        }
+        if (currentCash + 0.001 < cleanAmount) {
+          throw new Error('رصيد الكاش لديك غير كافٍ لإتمام هذا الإرسال.');
+        }
+        sentCashAmount = cleanAmount;
+        nextCash = Math.max(0, Math.round((currentCash - cleanAmount) * 100) / 100);
+        tx.update(senderRef, {
+          cash: nextCash,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        const targetInstId = String(params.petInstanceId || '').trim();
+        if (!targetInstId) {
+          throw new Error('اختر Pet لإرساله أولاً.');
+        }
+        if (currentEquipped.includes(targetInstId)) {
+          throw new Error('لا يمكن إرسال Pet مجهز! انزعه من خانات التجهيز أولاً.');
+        }
+        const targetPet = currentPets.find((p) => p.instanceId === targetInstId);
+        if (!targetPet || !VALID_PET_ID_SET.has(targetPet.petId)) {
+          throw new Error('لم يتم العثور على هذا الـ Pet في حقيبتك.');
+        }
+        const petDef = PET_DEFINITIONS.find((d) => d.id === targetPet.petId);
+        const requiredLevel = petDef ? getRequiredLevelForPet(petDef) : 1;
+        if (resolvedRecipientLevel < requiredLevel) {
+          throw new Error(
+            `ميصير! مستوى صديقك (Lv.${resolvedRecipientLevel}) لا يكفي لاستلام ${petDef?.nameAr || 'هذا الـ Pet'} — يحتاج Lv.${requiredLevel}.`
+          );
+        }
+        sentPet = {
+          instanceId: String(targetPet.instanceId).slice(0, 64),
+          petId: String(targetPet.petId).slice(0, 64),
+          isGolden: Boolean(targetPet.isGolden),
+          obtainedAt:
+            typeof targetPet.obtainedAt === 'number' && Number.isFinite(targetPet.obtainedAt)
+              ? targetPet.obtainedAt
+              : Date.now(),
+        };
+        nextPets = currentPets.filter((p) => p.instanceId !== targetInstId);
+        tx.update(senderRef, {
+          pets: nextPets.map((p) => ({
+            instanceId: String(p.instanceId || '').slice(0, 64),
+            petId: String(p.petId || '').slice(0, 64),
+            isGolden: Boolean(p.isGolden),
+            obtainedAt:
+              typeof p.obtainedAt === 'number' && Number.isFinite(p.obtainedAt)
+                ? p.obtainedAt
+                : Date.now(),
+          })),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      tx.set(transferRef, {
+        senderUid: params.senderUid,
+        senderStarkId: params.senderStarkId,
+        senderName: safeSenderName,
+        recipientUid,
+        recipientStarkId: cleanRecipientStarkId,
+        recipientName,
+        type: params.type,
+        cashAmount: sentCashAmount,
+        pet: sentPet,
+        status: 'pending',
+        createdAt: serverTimestamp(),
+        claimedAt: null,
+      });
+
+      const record: FriendTransferRecord = {
+        id: transferRef.id,
+        senderUid: params.senderUid,
+        senderStarkId: params.senderStarkId,
+        senderName: safeSenderName,
+        recipientUid,
+        recipientStarkId: cleanRecipientStarkId,
+        recipientName,
+        type: params.type,
+        cashAmount: sentCashAmount,
+        pet: sentPet,
+        status: 'pending',
+        createdAtMs: Date.now(),
+        claimedAtMs: null,
+      };
+
+      return {
+        transfer: record,
+        nextSenderCash: nextCash,
+        nextSenderPets: nextPets,
+      };
+    });
+
+    return result;
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      !error.message.includes('Firebase') &&
+      !error.message.includes('permission') &&
+      !error.message.includes('PERMISSION_DENIED')
+    ) {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.WRITE, `transfers/${transferRef.id}`);
+  }
+}
+
+export async function claimIncomingTransfer(
+  myUid: string,
+  transferId: string
+): Promise<{
+  transfer: FriendTransferRecord;
+  creditedCash: number;
+  creditedPet: PetInstance | null;
+} | null> {
+  const transferRef = doc(db, 'transfers', transferId);
+  const playerRef = doc(db, 'players', myUid);
+
+  try {
+    return await runTransaction(db, async (tx) => {
+      const [tSnap, pSnap] = await Promise.all([tx.get(transferRef), tx.get(playerRef)]);
+      if (!tSnap.exists() || !pSnap.exists()) return null;
+
+      const tData = tSnap.data() as Record<string, unknown>;
+      const mapped = mapTransferDoc(tSnap.id, tData);
+      if (mapped.recipientUid !== myUid || mapped.status !== 'pending') {
+        return null;
+      }
+
+      const pData = pSnap.data() as Record<string, unknown>;
+      if (pData.banned === true) {
+        return null;
+      }
+
+      let creditedCash = 0;
+      let creditedPet: PetInstance | null = null;
+
+      if (mapped.type === 'cash' && mapped.cashAmount > 0) {
+        const currentCash = safeNumber(pData.cash, MAX_CASH);
+        const nextCash = safeNumber(currentCash + mapped.cashAmount, MAX_CASH);
+        creditedCash = mapped.cashAmount;
+        tx.update(playerRef, {
+          cash: nextCash,
+          updatedAt: serverTimestamp(),
+        });
+      } else if (mapped.type === 'pet' && mapped.pet && VALID_PET_ID_SET.has(mapped.pet.petId)) {
+        const existingPets = Array.isArray(pData.pets) ? (pData.pets as PetInstance[]) : [];
+        if (existingPets.length >= MAX_PETS) {
+          throw new Error('حقيبة الـ Pets ممتلئة (الحد الأقصى 200). بع بعضاً منها لاستلام الهدية.');
+        }
+        creditedPet = {
+          instanceId: `friend_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`,
+          petId: mapped.pet.petId,
+          isGolden: Boolean(mapped.pet.isGolden),
+          obtainedAt: Date.now(),
+        };
+        const nextPets = [...existingPets, creditedPet].map((p) => ({
+          instanceId: String(p.instanceId || '').slice(0, 64),
+          petId: String(p.petId || '').slice(0, 64),
+          isGolden: Boolean(p.isGolden),
+          obtainedAt:
+            typeof p.obtainedAt === 'number' && Number.isFinite(p.obtainedAt)
+              ? p.obtainedAt
+              : Date.now(),
+        }));
+        tx.update(playerRef, {
+          pets: nextPets,
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      tx.update(transferRef, {
+        status: 'claimed',
+        claimedAt: serverTimestamp(),
+      });
+
+      return {
+        transfer: { ...mapped, status: 'claimed', claimedAtMs: Date.now() },
+        creditedCash,
+        creditedPet,
+      };
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('الحد الأقصى')) {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.WRITE, `transfers/${transferId}`);
+  }
+}
+
+export function subscribeIncomingTransfers(
+  myUid: string,
+  onUpdate: (transfers: FriendTransferRecord[]) => void
+): () => void {
+  const q = query(collection(db, 'transfers'), where('recipientUid', '==', myUid), limit(25));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs.map((d) =>
+        mapTransferDoc(d.id, d.data() as Record<string, unknown>)
+      );
+      list.sort((a, b) => b.createdAtMs - a.createdAtMs);
+      onUpdate(list);
+    },
+    () => {
+      // Ignore transient listener errors
+    }
+  );
+}
+
+export function subscribeSentTransfers(
+  myUid: string,
+  onUpdate: (transfers: FriendTransferRecord[]) => void
+): () => void {
+  const q = query(collection(db, 'transfers'), where('senderUid', '==', myUid), limit(20));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs.map((d) =>
+        mapTransferDoc(d.id, d.data() as Record<string, unknown>)
+      );
+      list.sort((a, b) => b.createdAtMs - a.createdAtMs);
+      onUpdate(list);
+    },
+    () => {
+      // Ignore transient listener errors
+    }
+  );
+}
+
+// =========================================================================
+// Public Global Leaderboard (Non-PII Account Rankings)
+// =========================================================================
+
+export interface LeaderboardEntryRecord {
+  uid: string;
+  starkId: string;
+  displayName: string;
+  photoURL?: string;
+  totalPointsEarned: number;
+  level: number;
+  leagueName: string;
+  updatedAtMs: number;
+}
+
+const lastLeaderboardSyncKeyByUid = new Map<string, string>();
+
+export async function removeLeaderboardEntry(uid: string): Promise<void> {
+  const cleanUid = String(uid || '').trim();
+  if (!cleanUid) return;
+  try {
+    await deleteDoc(doc(db, 'leaderboard', cleanUid));
+    lastLeaderboardSyncKeyByUid.delete(cleanUid);
+  } catch {
+    // Ignore if entry does not exist or caller lacks permission
+  }
+}
+
+export async function syncLeaderboardEntry(params: {
+  uid: string;
+  displayName: string;
+  starkId?: string | null;
+  photoURL?: string | null;
+  totalPointsEarned: number;
+  email?: string | null;
+  force?: boolean;
+}): Promise<void> {
+  const uid = String(params.uid || '').trim();
+  if (!uid) return;
+  if ((params.email ?? '').toLowerCase() === ADMIN_EMAIL) {
+    await removeLeaderboardEntry(uid);
+    return;
+  }
+
+  const cleanName = sanitizeDisplayName(params.displayName);
+  const cleanStarkId = isValidStarkId(params.starkId) ? params.starkId.trim() : '';
+  const cleanPhoto = typeof params.photoURL === 'string' && params.photoURL.trim().length > 0
+    ? params.photoURL.trim()
+    : `https://api.dicebear.com/7.x/bottts/svg?seed=${uid}`;
+  const cleanPoints = safeNumber(params.totalPointsEarned, MAX_POINTS);
+  const levelInfo = getLevelInfo(cleanPoints);
+  const cleanLeague = String(levelInfo.league.name || 'برونز').slice(0, 40);
+
+  const cacheKey = `${cleanName}|${cleanStarkId}|${cleanPhoto}|${cleanPoints}|${levelInfo.level}`;
+  if (!params.force && lastLeaderboardSyncKeyByUid.get(uid) === cacheKey) {
+    return;
+  }
+
+  const path = `leaderboard/${uid}`;
+  try {
+    await setDoc(doc(db, 'leaderboard', uid), {
+      uid,
+      starkId: cleanStarkId,
+      displayName: cleanName,
+      photoURL: cleanPhoto,
+      totalPointsEarned: cleanPoints,
+      level: Math.max(1, Math.min(100000, Math.floor(levelInfo.level))),
+      leagueName: cleanLeague,
+      updatedAt: serverTimestamp(),
+    });
+    lastLeaderboardSyncKeyByUid.set(uid, cacheKey);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function fetchGlobalLeaderboard(
+  maxEntries = 100
+): Promise<LeaderboardEntryRecord[]> {
+  const path = 'leaderboard';
+  try {
+    const q = query(
+      collection(db, path),
+      where('totalPointsEarned', '>=', 0),
+      orderBy('totalPointsEarned', 'desc'),
+      limit(Math.max(1, Math.min(100, maxEntries)))
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => {
+      const data = d.data() as Record<string, unknown>;
+      const ts = data.updatedAt as { toMillis?: () => number } | undefined;
+      const pts = safeNumber(data.totalPointsEarned, MAX_POINTS);
+      const lvl =
+        typeof data.level === 'number' && Number.isFinite(data.level) && data.level >= 1
+          ? Math.floor(data.level)
+          : getLevelInfo(pts).level;
+      const uidVal = typeof data.uid === 'string' ? data.uid : d.id;
+      return {
+        uid: uidVal,
+        starkId: isValidStarkId(data.starkId as string) ? String(data.starkId) : '',
+        displayName: sanitizeDisplayName(data.displayName as string | undefined),
+        photoURL: typeof data.photoURL === 'string' && data.photoURL.trim().length > 0
+          ? data.photoURL
+          : `https://api.dicebear.com/7.x/bottts/svg?seed=${uidVal}`,
+        totalPointsEarned: pts,
+        level: lvl,
+        leagueName:
+          typeof data.leagueName === 'string' && data.leagueName.trim().length > 0
+            ? data.leagueName
+            : getLevelInfo(pts).league.name,
+        updatedAtMs: ts && typeof ts.toMillis === 'function' ? ts.toMillis() : 0,
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function adminSyncAllPlayersToLeaderboard(): Promise<number> {
+  const players = await listAllCloudPlayersForAdmin();
+  const excludedPlayers = players.filter(
+    (p) => p.banned || (p.email ?? '').toLowerCase() === ADMIN_EMAIL
+  );
+  const activePlayers = players.filter(
+    (p) => !p.banned && (p.email ?? '').toLowerCase() !== ADMIN_EMAIL
+  );
+  await Promise.allSettled(
+    excludedPlayers.map((p) => removeLeaderboardEntry(p.uid))
+  );
+  let synced = 0;
+  await Promise.allSettled(
+    activePlayers.map(async (p) => {
+      await syncLeaderboardEntry({
+        uid: p.uid,
+        displayName: p.displayName,
+        starkId: p.starkId,
+        totalPointsEarned: p.totalPointsEarned,
+        email: p.email,
+        force: true,
+      });
+      synced += 1;
+    })
+  );
+  return synced;
+}
+
+

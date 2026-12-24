@@ -1,29 +1,64 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { onAuthStateChanged, signOut, User as FirebaseUser } from 'firebase/auth';
-import { Ban, Wrench, LogOut, Gamepad2 } from 'lucide-react';
+import {
+  Ban,
+  Wrench,
+  LogOut,
+  Gamepad2,
+  Headphones,
+  Gift,
+  X,
+  Coins,
+  Egg,
+  Tag,
+  Trophy,
+  Users,
+} from 'lucide-react';
 import { PlayerStats, PetInstance, FloatingTextItem, EggTier, PetDefinition } from './types';
-import { PET_DEFINITIONS, INITIAL_QUESTS, VALID_PET_ID_SET } from './data/pets';
+import { PET_DEFINITIONS, INITIAL_QUESTS, VALID_PET_ID_SET, validateFusionSelection } from './data/pets';
 import { Header } from './components/Header';
 import { Navbar, AppTab } from './components/Navbar';
 import { HomeTab } from './components/HomeTab';
 import { ExchangeTab } from './components/ExchangeTab';
 import { ExchangeShopTab } from './components/ExchangeShopTab';
-import { PetsFusionTab } from './components/PetsFusionTab';
+import { PetsFusionTab, FuseResult } from './components/PetsFusionTab';
 import { LeaderboardQuestsTab } from './components/LeaderboardQuestsTab';
 import { GameStoreTab } from './components/GameStoreTab';
 import { SettingsModal } from './components/SettingsModal';
 import { AccountModal } from './components/AccountModal';
 import { AdminPortalPage } from './components/AdminPortalPage';
+import { MagicAiSupportModal } from './components/MagicAiSupportModal';
+import { LuckyWheelModal } from './components/LuckyWheelModal';
+import { SnowfallOverlay } from './components/SnowfallOverlay';
 import { soundManager } from './utils/audio';
 import { getLevelInfo, MAX_PET_SLOTS, getUnlockedPetSlots } from './utils/level';
-import { getAutoTapSubscriptionInfo } from './utils/subscription';
+import { CHRISTMAS_EVENT_END_MS, isChristmasEventActive } from './utils/events';
+import { getAutoTapSubscriptionInfo, AUTO_TAP_CLICKS_PER_SECOND } from './utils/subscription';
+import {
+  WHEEL_COOLDOWN_MS,
+  WheelLocalState,
+  WheelSlice,
+  loadWheelState,
+  saveWheelState,
+} from './utils/wheel';
 import { auth } from './firebase';
 import {
   DEFAULT_MAINTENANCE_MESSAGE,
+  FriendTransferRecord,
   SiteConfigState,
+  StarkPublicProfile,
+  adminSetAutoTapByUid,
+  claimIncomingTransfer,
   createCloudPlayer,
+  ensurePlayerStarkId,
   isAdminUser,
+  isValidStarkId,
   loadCloudPlayer,
+  removeLeaderboardEntry,
+  sendTransferToFriend,
+  subscribeIncomingTransfers,
+  subscribeMyCloudPlayer,
+  subscribeSentTransfers,
   subscribeSiteConfig,
   updateCloudPlayer,
 } from './utils/cloudSave';
@@ -181,6 +216,8 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('home');
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isAccountOpen, setIsAccountOpen] = useState(false);
+  const [isWheelOpen, setIsWheelOpen] = useState(false);
+  const [isBannedSupportOpen, setIsBannedSupportOpen] = useState(false);
   const [siteConfig, setSiteConfig] = useState<SiteConfigState>({
     isClosed: false,
     maintenanceMessage: DEFAULT_MAINTENANCE_MESSAGE,
@@ -193,26 +230,54 @@ export default function App() {
   const [cloudHydrated, setCloudHydrated] = useState(false);
   const [syncStatus, setSyncStatus] = useState<'idle' | 'saving' | 'saved' | 'error' | 'unverified'>('idle');
   const [lastSavedText, setLastSavedText] = useState<string | null>(null);
+  const [starkId, setStarkId] = useState<string | null>(null);
+  const [starkIdLoading, setStarkIdLoading] = useState(false);
+  const [justCreatedStarkAccount, setJustCreatedStarkAccount] = useState(false);
+  const [incomingTransfers, setIncomingTransfers] = useState<FriendTransferRecord[]>([]);
+  const [sentTransfers, setSentTransfers] = useState<FriendTransferRecord[]>([]);
+  const [transferBanner, setTransferBanner] = useState<string | null>(null);
 
   const hasCloudDocRef = useRef(false);
   const skipNextCloudSaveRef = useRef(false);
   const saveTimerRef = useRef<number | null>(null);
+  const maxSaveTimerRef = useRef<number | null>(null);
   const authPromptedRef = useRef(false);
+  const locallyRemovedPetIdsRef = useRef<Set<string>>(new Set());
+  const claimedTransferIdsRef = useRef<Set<string>>(new Set());
+  const locallyCreditedTransferIdsRef = useRef<Set<string>>(new Set());
+  const lastLocalChangeAtRef = useRef<number>(0);
 
   const [floatingTexts, setFloatingTexts] = useState<FloatingTextItem[]>([]);
   const [comboMultiplier, setComboMultiplier] = useState<number>(1.0);
   const [autoTapRunning, setAutoTapRunning] = useState<boolean>(true);
+  const [wheelState, setWheelState] = useState<WheelLocalState>(() => loadWheelState(null));
+  const [wheelNowMs, setWheelNowMs] = useState<number>(() => Date.now());
   const [subNowMs, setSubNowMs] = useState<number>(() => Date.now());
 
   const comboCountRef = useRef<number>(0);
   const comboTimerRef = useRef<number | null>(null);
+  const lastManualTapAtRef = useRef<number>(0);
 
   // Load game state directly from localStorage immediately so UI is instant
   const [gameState, setGameState] = useState<PlayerStats>(loadInitialState);
+  const [christmasActive, setChristmasActive] = useState<boolean>(() => isChristmasEventActive());
   const latestStateRef = useRef<PlayerStats>(gameState);
   useEffect(() => {
     latestStateRef.current = gameState;
   }, [gameState]);
+
+  useEffect(() => {
+    const remaining = CHRISTMAS_EVENT_END_MS - Date.now();
+    if (remaining <= 0) {
+      setChristmasActive(false);
+      return;
+    }
+    const timeoutMs = Math.min(remaining, 2147483000);
+    const id = window.setTimeout(() => {
+      setChristmasActive(isChristmasEventActive());
+    }, timeoutMs);
+    return () => window.clearTimeout(id);
+  }, [christmasActive]);
 
   const formatTimeShort = () => {
     const d = new Date();
@@ -228,6 +293,10 @@ export default function App() {
     if (saveTimerRef.current) {
       window.clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
+    }
+    if (maxSaveTimerRef.current) {
+      window.clearTimeout(maxSaveTimerRef.current);
+      maxSaveTimerRef.current = null;
     }
 
     setSyncStatus('saving');
@@ -245,6 +314,33 @@ export default function App() {
       setSyncStatus('error');
     }
   }, []);
+
+  // Ensure a 4-digit STARK ID is assigned and synced to starkDirectory
+  const syncMyStarkId = useCallback(
+    async (user: FirebaseUser, existingRawId?: unknown, pointsEarnedOverride?: number) => {
+      const cleanExisting = typeof existingRawId === 'string' ? existingRawId.trim() : '';
+      if (isValidStarkId(cleanExisting)) {
+        setStarkId(cleanExisting);
+      }
+      setStarkIdLoading(true);
+      try {
+        const name = user.displayName || user.email?.split('@')[0] || 'لاعب STARK';
+        const pts =
+          typeof pointsEarnedOverride === 'number'
+            ? pointsEarnedOverride
+            : latestStateRef.current.totalPointsEarned;
+        const playerLevel = getLevelInfo(pts).level;
+        const assigned = await ensurePlayerStarkId(user.uid, name, playerLevel);
+        setStarkId(assigned);
+        return assigned;
+      } catch {
+        return null;
+      } finally {
+        setStarkIdLoading(false);
+      }
+    },
+    []
+  );
 
   // Load or initialize cloud save when auth user changes
   const hydrateUserFromCloud = useCallback(async (user: FirebaseUser) => {
@@ -281,6 +377,7 @@ export default function App() {
             // Ignore storage errors
           }
           await flushCloudSave(user, keepPetsState);
+          await syncMyStarkId(user, remoteData.starkId, keepPetsState.totalPointsEarned);
         } else {
           skipNextCloudSaveRef.current = true;
           setGameState(normalized);
@@ -292,6 +389,7 @@ export default function App() {
           }
           setSyncStatus('saved');
           setLastSavedText(formatTimeShort());
+          await syncMyStarkId(user, remoteData.starkId, normalized.totalPointsEarned);
         }
       } else {
         hasCloudDocRef.current = false;
@@ -301,15 +399,20 @@ export default function App() {
         } catch {
           // Ignore storage errors
         }
-        // Immediately create cloud account doc so the player shows up in Admin Panel right away
+        // Brand-new STARK Account: create cloud doc, assign 4-digit STARK ID, and surface it right away
         await flushCloudSave(user, latestStateRef.current);
+        await syncMyStarkId(user);
+        setJustCreatedStarkAccount(true);
+        if (!isAdminPortalRoute()) {
+          setIsAccountOpen(true);
+        }
       }
     } catch {
       setSyncStatus('error');
     } finally {
       setCloudHydrated(true);
     }
-  }, [flushCloudSave]);
+  }, [flushCloudSave, syncMyStarkId]);
 
   // Track admin portal route changes (popstate / hashchange)
   useEffect(() => {
@@ -337,6 +440,9 @@ export default function App() {
       setAuthReady(true);
 
       if (user) {
+        if (isAdminUser(user)) {
+          void removeLeaderboardEntry(user.uid);
+        }
         if (!isAdminPortalRoute()) {
           void hydrateUserFromCloud(user);
         }
@@ -345,15 +451,167 @@ export default function App() {
         setCloudHydrated(false);
         setSyncStatus('idle');
         setLastSavedText(null);
-        // Open account modal once on first visit to the game when signed out
-        if (!isAdminPortalRoute() && !authPromptedRef.current) {
-          authPromptedRef.current = true;
-          setIsAccountOpen(true);
-        }
+        setStarkId(null);
+        setStarkIdLoading(false);
+        setJustCreatedStarkAccount(false);
+        setIncomingTransfers([]);
+        setSentTransfers([]);
+        claimedTransferIdsRef.current.clear();
+        locallyCreditedTransferIdsRef.current.clear();
       }
     });
     return unsubscribe;
   }, [hydrateUserFromCloud]);
+
+  // Subscribe to real-time Firestore player document so admin gifts (pets/cash/autoTap) and unbans apply live
+  useEffect(() => {
+    if (isAdminRoute || !authReady || !currentUser || !cloudHydrated) return;
+    const unsubscribe = subscribeMyCloudPlayer(currentUser.uid, (cloudData, hasPendingWrites) => {
+      if (hasPendingWrites) return;
+      const cloudNorm = normalizeState(cloudData);
+      setGameState((prev) => {
+        const existingIds = new Set(prev.pets.map((p) => p.instanceId));
+        const giftedOrRemotePets = cloudNorm.pets.filter(
+          (p) => !existingIds.has(p.instanceId) && !locallyRemovedPetIdsRef.current.has(p.instanceId)
+        );
+        const idleLongEnough = Date.now() - lastLocalChangeAtRef.current > 4000;
+        const adminClearedPets =
+          idleLongEnough && cloudNorm.pets.length === 0 && prev.pets.length > 0;
+
+        const nextPets = adminClearedPets
+          ? []
+          : giftedOrRemotePets.length > 0
+            ? [...prev.pets, ...giftedOrRemotePets]
+            : prev.pets;
+
+        const nextEquipped = adminClearedPets ? [] : prev.equippedPetIds;
+
+        const adminChangedAutoTap =
+          Boolean(cloudNorm.autoTapEnabled) !== Boolean(prev.autoTapEnabled) ||
+          (cloudNorm.autoTapExpiresAt ?? null) !== (prev.autoTapExpiresAt ?? null);
+        const adminChangedBan =
+          Boolean(cloudNorm.banned) !== Boolean(prev.banned) ||
+          (cloudNorm.banReason || '') !== (prev.banReason || '');
+        const adminChangedCurrency =
+          !saveTimerRef.current &&
+          idleLongEnough &&
+          (Math.abs(cloudNorm.cash - prev.cash) > 0.01 ||
+            Math.abs(cloudNorm.points - prev.points) > 0.5 ||
+            Math.abs(cloudNorm.totalPointsEarned - prev.totalPointsEarned) > 0.5);
+
+        if (
+          giftedOrRemotePets.length === 0 &&
+          !adminClearedPets &&
+          !adminChangedAutoTap &&
+          !adminChangedBan &&
+          !adminChangedCurrency
+        ) {
+          return prev;
+        }
+
+        skipNextCloudSaveRef.current = true;
+        return {
+          ...prev,
+          pets: nextPets,
+          equippedPetIds: nextEquipped,
+          autoTapEnabled: Boolean(cloudNorm.autoTapEnabled),
+          autoTapExpiresAt: cloudNorm.autoTapExpiresAt ?? null,
+          banned: Boolean(cloudNorm.banned),
+          banReason: cloudNorm.banReason || '',
+          ...(adminChangedCurrency
+            ? {
+                cash: cloudNorm.cash,
+                points: cloudNorm.points,
+                totalPointsEarned: cloudNorm.totalPointsEarned,
+              }
+            : {}),
+        };
+      });
+    });
+    return unsubscribe;
+  }, [authReady, currentUser, cloudHydrated, isAdminRoute]);
+
+  const showTransferNotification = useCallback((msg: string) => {
+    setTransferBanner(msg);
+    window.setTimeout(() => {
+      setTransferBanner((prev) => (prev === msg ? null : prev));
+    }, 4500);
+  }, []);
+
+  const handleClaimIncomingTransfer = useCallback(
+    async (transferId: string) => {
+      if (!currentUser || gameState.banned) return;
+      if (saveTimerRef.current || maxSaveTimerRef.current) {
+        await flushCloudSave(currentUser, latestStateRef.current);
+      }
+      const res = await claimIncomingTransfer(currentUser.uid, transferId);
+      if (!res || locallyCreditedTransferIdsRef.current.has(res.transfer.id)) return;
+      locallyCreditedTransferIdsRef.current.add(res.transfer.id);
+      skipNextCloudSaveRef.current = true;
+      lastLocalChangeAtRef.current = Date.now();
+
+      setGameState((prev) => {
+        const nextCash =
+          res.creditedCash > 0
+            ? Math.min(1000000000, Math.round((prev.cash + res.creditedCash) * 100) / 100)
+            : prev.cash;
+        const nextPets =
+          res.creditedPet && !prev.pets.some((p) => p.instanceId === res.creditedPet!.instanceId)
+            ? [...prev.pets, res.creditedPet]
+            : prev.pets;
+        return {
+          ...prev,
+          cash: nextCash,
+          pets: nextPets,
+        };
+      });
+
+      soundManager.playExchange(latestStateRef.current.settings.soundEnabled);
+      const giftLabel =
+        res.creditedCash > 0
+          ? `$${res.creditedCash.toLocaleString()}`
+          : (() => {
+              const def = res.creditedPet
+                ? PET_DEFINITIONS.find((d) => d.id === res.creditedPet!.petId)
+                : null;
+              return def?.nameAr || 'Pet';
+            })();
+      showTransferNotification(
+        `هدية من ${res.transfer.senderName} (#${res.transfer.senderStarkId}): تم استلام ${giftLabel}!`
+      );
+    },
+    [currentUser, flushCloudSave, gameState.banned, showTransferNotification]
+  );
+
+  // Subscribe to real-time friend transfers (incoming + sent) & auto-claim pending gifts
+  useEffect(() => {
+    if (isAdminRoute || !authReady || !currentUser || !cloudHydrated) return;
+    const unsubIn = subscribeIncomingTransfers(currentUser.uid, (list) => {
+      setIncomingTransfers(list);
+    });
+    const unsubOut = subscribeSentTransfers(currentUser.uid, (list) => {
+      setSentTransfers(list);
+    });
+    return () => {
+      unsubIn();
+      unsubOut();
+    };
+  }, [authReady, currentUser, cloudHydrated, isAdminRoute]);
+
+  useEffect(() => {
+    if (isAdminRoute || !currentUser || !cloudHydrated || gameState.banned) return;
+    const pending = incomingTransfers.filter(
+      (t) => t.status === 'pending' && !claimedTransferIdsRef.current.has(t.id)
+    );
+    if (pending.length === 0) return;
+
+    for (const item of pending) {
+      claimedTransferIdsRef.current.add(item.id);
+      void handleClaimIncomingTransfer(item.id).catch(() => {
+        claimedTransferIdsRef.current.delete(item.id);
+      });
+    }
+  }, [incomingTransfers, currentUser, cloudHydrated, isAdminRoute, gameState.banned, handleClaimIncomingTransfer]);
 
   // Auto-save game state to localStorage immediately
   useEffect(() => {
@@ -371,16 +629,25 @@ export default function App() {
       return;
     }
 
+    lastLocalChangeAtRef.current = Date.now();
+
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
     saveTimerRef.current = window.setTimeout(() => {
       void flushCloudSave(currentUser, latestStateRef.current);
     }, 2500);
+
+    // Guarantee periodic cloud sync every 8s while auto-tap runs continuously
+    if (!maxSaveTimerRef.current) {
+      maxSaveTimerRef.current = window.setTimeout(() => {
+        void flushCloudSave(currentUser, latestStateRef.current);
+      }, 8000);
+    }
   }, [gameState, authReady, currentUser, cloudHydrated, flushCloudSave, isAdminRoute]);
 
   // Flush cloud save when app goes to background
   useEffect(() => {
     const onVisibilityChange = () => {
-      if (document.visibilityState === 'hidden' && saveTimerRef.current && auth.currentUser) {
+      if (document.visibilityState === 'hidden' && (saveTimerRef.current || maxSaveTimerRef.current) && auth.currentUser) {
         void flushCloudSave(auth.currentUser, latestStateRef.current);
       }
     };
@@ -393,19 +660,122 @@ export default function App() {
     return () => {
       if (comboTimerRef.current) window.clearTimeout(comboTimerRef.current);
       if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+      if (maxSaveTimerRef.current) window.clearTimeout(maxSaveTimerRef.current);
     };
   }, []);
 
-  // Compute total multiplier from equipped pets (golden pets = ×3 power)
+  // Reload Lucky Wheel cooldown & temporary boost when account changes
+  useEffect(() => {
+    setWheelState(loadWheelState(currentUser?.uid));
+    setWheelNowMs(Date.now());
+  }, [currentUser?.uid]);
+
+  const isUnlimitedWheelOwner = isAdminUser(currentUser);
+  const wheelCooldownRemainingMs = isUnlimitedWheelOwner
+    ? 0
+    : Math.max(0, WHEEL_COOLDOWN_MS - (wheelNowMs - wheelState.lastSpinAt));
+  const wheelBoostRemainingMs = Math.max(0, wheelState.boostExpiresAt - wheelNowMs);
+  const activeWheelBoostMultiplier =
+    wheelBoostRemainingMs > 0 && wheelState.boostMultiplier > 1
+      ? wheelState.boostMultiplier
+      : 1;
+
+  // Tick wheel timers once per second only when cooldown, boost, or modal is active
+  useEffect(() => {
+    if (
+      !isWheelOpen &&
+      wheelCooldownRemainingMs <= 0 &&
+      wheelBoostRemainingMs <= 0
+    ) {
+      return;
+    }
+    const id = window.setInterval(() => setWheelNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [isWheelOpen, wheelCooldownRemainingMs, wheelBoostRemainingMs]);
+
+  // Compute total multiplier from equipped pets (golden pets = ×3 power) + active Wheel Boost
   const totalTapMultiplier = React.useMemo(() => {
-    return gameState.equippedPetIds.reduce((sum, id) => {
+    const petMultiplier = gameState.equippedPetIds.reduce((sum, id) => {
       const inst = gameState.pets.find(p => p.instanceId === id);
       const def = inst ? PET_DEFINITIONS.find(p => p.id === inst.petId) : null;
       if (!def) return sum;
       const mult = def.tapMultiplier - 1;
       return sum + (inst?.isGolden ? mult * 3 : mult);
     }, 1);
-  }, [gameState.equippedPetIds, gameState.pets]);
+    return Math.round(petMultiplier * activeWheelBoostMultiplier * 100) / 100;
+  }, [gameState.equippedPetIds, gameState.pets, activeWheelBoostMultiplier]);
+
+  const handleWheelSpinStart = useCallback(() => {
+    if (isAdminUser(auth.currentUser)) {
+      return;
+    }
+    const now = Date.now();
+    setWheelState((prev) => {
+      const nextWheel: WheelLocalState = {
+        ...prev,
+        lastSpinAt: now,
+      };
+      saveWheelState(auth.currentUser?.uid, nextWheel);
+      return nextWheel;
+    });
+    setWheelNowMs(now);
+  }, []);
+
+  const handleWheelReward = useCallback(
+    (slice: WheelSlice) => {
+      const now = Date.now();
+      const isUnlimitedOwner = isAdminUser(auth.currentUser);
+      const nextWheel: WheelLocalState = {
+        lastSpinAt: isUnlimitedOwner ? 0 : now,
+        boostMultiplier:
+          slice.type === 'boost'
+            ? Math.max(
+                wheelState.boostExpiresAt > now ? wheelState.boostMultiplier : 1,
+                slice.amount
+              )
+            : wheelState.boostExpiresAt > now
+            ? wheelState.boostMultiplier
+            : 1,
+        boostExpiresAt:
+          slice.type === 'boost'
+            ? now + (slice.durationSec ?? 45) * 1000
+            : wheelState.boostExpiresAt,
+      };
+      setWheelState(nextWheel);
+      setWheelNowMs(now);
+      saveWheelState(auth.currentUser?.uid, nextWheel);
+
+      if (slice.type === 'points' || slice.type === 'cash') {
+        setGameState((prev) => {
+          const nextState: PlayerStats = {
+            ...prev,
+            points:
+              slice.type === 'points'
+                ? Math.round((prev.points + slice.amount) * 10) / 10
+                : prev.points,
+            totalPointsEarned:
+              slice.type === 'points'
+                ? Math.round((prev.totalPointsEarned + slice.amount) * 10) / 10
+                : prev.totalPointsEarned,
+            cash:
+              slice.type === 'cash'
+                ? Math.round((prev.cash + slice.amount) * 100) / 100
+                : prev.cash,
+          };
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(nextState));
+          } catch {
+            // Ignore storage errors
+          }
+          if (auth.currentUser) {
+            void flushCloudSave(auth.currentUser, nextState);
+          }
+          return nextState;
+        });
+      }
+    },
+    [wheelState.boostExpiresAt, wheelState.boostMultiplier, flushCloudSave]
+  );
 
   // Player Level & Egg Evolution based on total points earned (never drops when spending)
   const levelInfo = React.useMemo(() => {
@@ -425,33 +795,55 @@ export default function App() {
     [gameState.autoTapEnabled, gameState.autoTapExpiresAt, subNowMs]
   );
 
-  // Gifted Auto-Tapper (ONLY active while subscription is active & not expired & inside game)
+  const BASE_TAP_POWER = 2;
+
+  // Gifted Auto-Tapper (balanced 5 clicks/sec via delta-time accumulator on 200ms UI ticks)
   useEffect(() => {
     if (isAdminRoute || gameState.banned || (siteConfig.isClosed && !devBypassMaintenance)) return;
     if (!autoTapSubInfo.isActive || !autoTapRunning) return;
+
+    let lastTickAt = performance.now();
+    let fractionalClicks = 0;
+
     const id = window.setInterval(() => {
-      const gain = Math.round(totalTapMultiplier * 10) / 10;
+      const now = performance.now();
+      const elapsedSec = Math.max(0, Math.min((now - lastTickAt) / 1000, 1));
+      lastTickAt = now;
+
+      const rawClicks = elapsedSec * AUTO_TAP_CLICKS_PER_SECOND + fractionalClicks;
+      const wholeClicks = Math.floor(rawClicks);
+      fractionalClicks = rawClicks - wholeClicks;
+
+      if (wholeClicks <= 0) return;
+
+      const perTapGain = Math.round(BASE_TAP_POWER * totalTapMultiplier * 10) / 10;
+      const gain = Math.round(perTapGain * wholeClicks * 10) / 10;
+
       setGameState((prev) => ({
         ...prev,
-        points: prev.points + gain,
-        totalPointsEarned: prev.totalPointsEarned + gain,
+        points: Math.round((prev.points + gain) * 10) / 10,
+        totalPointsEarned: Math.round((prev.totalPointsEarned + gain) * 10) / 10,
         quests: prev.quests.map((q) =>
           q.id === 'quest_1' && !q.completed
-            ? { ...q, currentCount: q.currentCount + 1 }
+            ? { ...q, currentCount: q.currentCount + wholeClicks }
             : q
         ),
         stats: {
           ...prev.stats,
-          totalClicks: prev.stats.totalClicks + 1,
+          totalClicks: prev.stats.totalClicks + wholeClicks,
         },
       }));
-    }, 350);
+    }, 200);
+
     return () => window.clearInterval(id);
   }, [autoTapSubInfo.isActive, gameState.banned, autoTapRunning, totalTapMultiplier, isAdminRoute, siteConfig.isClosed, devBypassMaintenance]);
 
   // Handle Manual Button Tap (locked while Auto-Tap is actively running)
   const handleTap = (coords: { x: number; y: number }) => {
     if (autoTapSubInfo.isActive && autoTapRunning) return;
+    const now = Date.now();
+    if (now - lastManualTapAtRef.current < 125) return;
+    lastManualTapAtRef.current = now;
     soundManager.playTap(gameState.settings.soundEnabled, gameState.settings.hapticEnabled);
 
     comboCountRef.current += 1;
@@ -470,7 +862,7 @@ export default function App() {
       setComboMultiplier(1.0);
     }, 5000);
 
-    const baseTap = 1;
+    const baseTap = BASE_TAP_POWER;
     const finalGain = Math.round(baseTap * totalTapMultiplier * nextMultiplier * 10) / 10;
 
     setGameState(prev => {
@@ -533,8 +925,13 @@ export default function App() {
     });
   };
 
-  // Purchase Pet directly from Real-Money Store (adds pet immediately to inventory & cloud save)
-  const handlePurchaseStorePet = (petDef: PetDefinition, priceIqd: number, instanceId: string) => {
+  // Free Unlimited Store Pet Claim (STRICTLY restricted to verified jafarmhmd04@gmail.com)
+  const handlePurchaseStorePet = (petDef: PetDefinition, _priceIqd: number, instanceId: string): boolean => {
+    const activeUser = auth.currentUser;
+    if (!isAdminUser(activeUser)) {
+      return false;
+    }
+
     const newInstance: PetInstance = {
       instanceId,
       petId: petDef.id,
@@ -542,6 +939,7 @@ export default function App() {
     };
 
     setGameState((prev) => {
+      if (prev.pets.length >= 200) return prev;
       const updatedPets = [...prev.pets, newInstance];
       const nextState: PlayerStats = {
         ...prev,
@@ -549,7 +947,6 @@ export default function App() {
         stats: {
           ...prev.stats,
           eggsHatched: prev.stats.eggsHatched + 1,
-          cashSpent: Math.round(((prev.stats.cashSpent ?? 0) + priceIqd / 100) * 100) / 100,
         },
       };
 
@@ -558,12 +955,50 @@ export default function App() {
       } catch {
         // Ignore storage errors
       }
-      if (auth.currentUser) {
-        void flushCloudSave(auth.currentUser, nextState);
+      if (activeUser) {
+        void flushCloudSave(activeUser, nextState);
       }
 
       return nextState;
     });
+
+    return true;
+  };
+
+  // Free Unlimited Auto-Tap Activation from Store (STRICTLY restricted to verified jafarmhmd04@gmail.com)
+  const handleOwnerFreeAutoTap = async (
+    duration: 'week' | 'month' | 'quarter' | 'unlimited'
+  ): Promise<boolean> => {
+    const activeUser = auth.currentUser;
+    if (!activeUser || !isAdminUser(activeUser)) {
+      return false;
+    }
+
+    const now = Date.now();
+    let expiresAt: number | null = null;
+    if (duration === 'week') expiresAt = now + 7 * 24 * 60 * 60 * 1000;
+    else if (duration === 'month') expiresAt = now + 30 * 24 * 60 * 60 * 1000;
+    else if (duration === 'quarter') expiresAt = now + 90 * 24 * 60 * 60 * 1000;
+
+    await adminSetAutoTapByUid(activeUser.uid, true, expiresAt);
+
+    skipNextCloudSaveRef.current = true;
+    lastLocalChangeAtRef.current = Date.now();
+    setGameState((prev) => {
+      const nextState: PlayerStats = {
+        ...prev,
+        autoTapEnabled: true,
+        autoTapExpiresAt: expiresAt,
+      };
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(nextState));
+      } catch {
+        // Ignore storage errors
+      }
+      return nextState;
+    });
+
+    return true;
   };
   const handlePurchaseEgg = (tier: EggTier, hatchedPet: PetDefinition, instanceId: string) => {
     const newInstance: PetInstance = {
@@ -654,6 +1089,7 @@ export default function App() {
 
   // Sell Pet for cash refund
   const handleSellPet = (instanceId: string, cashRefund: number) => {
+    locallyRemovedPetIdsRef.current.add(instanceId);
     setGameState(prev => {
       if (!prev.pets.some(p => p.instanceId === instanceId)) return prev;
       return {
@@ -669,34 +1105,53 @@ export default function App() {
     });
   };
 
-  // Pet Fusion Lab (Combine 3 identical pets -> 1 Golden version)
-  const handleFusePets = (petDefId: string): boolean => {
-    const matchedInstances = gameState.pets.filter(
-      p => p.petId === petDefId && !gameState.equippedPetIds.includes(p.instanceId) && !p.isGolden
-    );
-    if (matchedInstances.length < 3) return false;
+  // Pet Fusion Lab (Strictly 3 identical unequipped Pets -> next tier Pet; blocks mixing & Steve)
+  const handleFusePets = (instanceIds: string[]): FuseResult => {
+    const uniqueIds = Array.from(new Set(instanceIds));
+    if (uniqueIds.length !== 3) {
+      return { ok: false, error: 'اختر 3 بتات من نفس النوع لإتمام الدمج.' };
+    }
 
-    const toRemoveIds = matchedInstances.slice(0, 3).map(p => p.instanceId);
+    const currentSnapshot = latestStateRef.current;
+    const matchedInstances = uniqueIds
+      .map((id) => currentSnapshot.pets.find((p) => p.instanceId === id))
+      .filter(
+        (p): p is PetInstance =>
+          Boolean(p) && !currentSnapshot.equippedPetIds.includes(p!.instanceId)
+      );
 
-    const newGoldenInstance: PetInstance = {
-      instanceId: 'golden_' + Math.random().toString(36).substring(2, 9),
-      petId: petDefId,
-      isGolden: true,
+    if (matchedInstances.length !== 3) {
+      return { ok: false, error: 'تأكد من أن الـ 3 بتات غير مجهزة وموجودة في الحقيبة.' };
+    }
+
+    const validation = validateFusionSelection(matchedInstances);
+    if (!validation.ok) {
+      return { ok: false, error: validation.reason };
+    }
+
+    const rewardDef = validation.nextPet;
+    uniqueIds.forEach((id) => locallyRemovedPetIdsRef.current.add(id));
+
+    const newFusedInstance: PetInstance = {
+      instanceId:
+        'fused_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7),
+      petId: rewardDef.id,
+      isGolden: false,
       obtainedAt: Date.now(),
     };
 
-    setGameState(prev => {
-      const remainingPets = prev.pets.filter(p => !toRemoveIds.includes(p.instanceId));
-      const updatedPets = [...remainingPets, newGoldenInstance];
+    setGameState((prev) => {
+      const remainingPets = prev.pets.filter((p) => !uniqueIds.includes(p.instanceId));
+      const updatedPets = [...remainingPets, newFusedInstance];
 
-      const updatedQuests = prev.quests.map(q => {
+      const updatedQuests = prev.quests.map((q) => {
         if (q.id === 'quest_3' && !q.completed) {
           return { ...q, currentCount: q.currentCount + 1 };
         }
         return q;
       });
 
-      return {
+      const nextState: PlayerStats = {
         ...prev,
         pets: updatedPets,
         quests: updatedQuests,
@@ -705,9 +1160,20 @@ export default function App() {
           petsFused: prev.stats.petsFused + 1,
         },
       };
+
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(nextState));
+      } catch {
+        // Ignore storage errors
+      }
+      if (auth.currentUser) {
+        void flushCloudSave(auth.currentUser, nextState);
+      }
+
+      return nextState;
     });
 
-    return true;
+    return { ok: true, pet: rewardDef };
   };
 
   // Claim Quest Reward
@@ -781,14 +1247,72 @@ export default function App() {
     window.location.reload();
   }, [flushCloudSave]);
 
-  // Refresh user profile / emailVerified flag (and ensure cloud doc gets updated displayName)
+  // Refresh user profile / emailVerified flag (and ensure cloud doc & 4-digit STARK ID stay synced)
   const handleRefreshVerified = async () => {
     if (!auth.currentUser) return;
     await auth.currentUser.reload();
     const refreshed = auth.currentUser;
     setCurrentUser(refreshed);
     await flushCloudSave(refreshed, latestStateRef.current);
+    await syncMyStarkId(refreshed);
+    setJustCreatedStarkAccount(true);
   };
+
+  // Send Cash to a Friend by 4-digit STARK ID
+  const handleSendCashToFriend = useCallback(
+    async (friend: StarkPublicProfile, amount: number) => {
+      if (!currentUser || !starkId) {
+        throw new Error('يرجى تسجيل الدخول بـ ستارك ID أولاً.');
+      }
+      await flushCloudSave(currentUser, latestStateRef.current);
+      const senderName =
+        currentUser.displayName || currentUser.email?.split('@')[0] || 'لاعب STARK';
+      const res = await sendTransferToFriend({
+        senderUid: currentUser.uid,
+        senderStarkId: starkId,
+        senderName,
+        recipientStarkId: friend.starkId,
+        type: 'cash',
+        cashAmount: amount,
+      });
+      skipNextCloudSaveRef.current = true;
+      lastLocalChangeAtRef.current = Date.now();
+      setGameState((prev) => ({
+        ...prev,
+        cash: res.nextSenderCash,
+      }));
+    },
+    [currentUser, flushCloudSave, starkId]
+  );
+
+  // Send a Pet to a Friend by 4-digit STARK ID
+  const handleSendPetToFriend = useCallback(
+    async (friend: StarkPublicProfile, petInstanceId: string) => {
+      if (!currentUser || !starkId) {
+        throw new Error('يرجى تسجيل الدخول بـ ستارك ID أولاً.');
+      }
+      await flushCloudSave(currentUser, latestStateRef.current);
+      const senderName =
+        currentUser.displayName || currentUser.email?.split('@')[0] || 'لاعب STARK';
+      const res = await sendTransferToFriend({
+        senderUid: currentUser.uid,
+        senderStarkId: starkId,
+        senderName,
+        recipientStarkId: friend.starkId,
+        type: 'pet',
+        petInstanceId,
+      });
+      locallyRemovedPetIdsRef.current.add(petInstanceId);
+      skipNextCloudSaveRef.current = true;
+      lastLocalChangeAtRef.current = Date.now();
+      setGameState((prev) => ({
+        ...prev,
+        pets: res.nextSenderPets,
+        equippedPetIds: prev.equippedPetIds.filter((id) => id !== petInstanceId),
+      }));
+    },
+    [currentUser, flushCloudSave, starkId]
+  );
 
   // Import Save
   const handleImportSave = (code: string): boolean => {
@@ -831,7 +1355,7 @@ export default function App() {
     );
   }
 
-  // Banned Player Screen
+  // Banned Player Screen (still allows full contact with Support & Admin Specialist Tickets!)
   if (currentUser && gameState.banned) {
     return (
       <div
@@ -845,7 +1369,7 @@ export default function App() {
           <div>
             <h1 className="text-xl font-black text-white">تم حظر حسابك</h1>
             <p className="text-xs text-slate-300 font-semibold mt-1.5 leading-relaxed">
-              لا يمكنك متابعة اللعب بهذا الحساب حالياً.
+              لا يمكنك متابعة اللعب بهذا الحساب حالياً، لكن يمكنك التواصل مع الدعم الفني وطلب مراجعة الحظر.
             </p>
           </div>
           {gameState.banReason && (
@@ -853,15 +1377,40 @@ export default function App() {
               السبب: {gameState.banReason}
             </div>
           )}
-          <button
-            type="button"
-            onClick={() => void signOut(auth)}
-            className="w-full py-3 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-black flex items-center justify-center gap-2 cursor-pointer transition"
-          >
-            <LogOut className="w-4 h-4" />
-            <span>تسجيل الخروج</span>
-          </button>
+          <div className="space-y-2.5">
+            <button
+              type="button"
+              onClick={() => setIsBannedSupportOpen(true)}
+              className="w-full py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-black flex items-center justify-center gap-2 cursor-pointer transition shadow-lg"
+            >
+              <Headphones className="w-4 h-4" />
+              <span>التواصل مع الدعم الفني</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void signOut(auth)}
+              className="w-full py-3 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-black flex items-center justify-center gap-2 cursor-pointer transition"
+            >
+              <LogOut className="w-4 h-4" />
+              <span>تسجيل الخروج</span>
+            </button>
+          </div>
         </div>
+
+        <MagicAiSupportModal
+          isOpen={isBannedSupportOpen}
+          onClose={() => setIsBannedSupportOpen(false)}
+          userUid={currentUser.uid}
+          userEmail={currentUser.email || null}
+          userName={currentUser.displayName || currentUser.email?.split('@')[0] || null}
+          isSignedIn
+          syncStatus={syncStatus}
+          lastSavedText={lastSavedText}
+          autoTapRunning={false}
+          gameState={gameState}
+          levelInfo={levelInfo}
+          soundEnabled={gameState.settings.soundEnabled}
+        />
       </div>
     );
   }
@@ -902,24 +1451,102 @@ export default function App() {
   }
 
   return (
-    <div className={`h-[100dvh] bg-gradient-to-b from-sky-200 via-sky-100 to-amber-100 text-slate-900 font-sans antialiased flex flex-col items-center overflow-hidden selection:bg-amber-400 selection:text-black ${gameState.settings.highPerformanceMode ? 'reduce-motion' : ''}`}>
-      <div className="w-full max-w-[420px] h-[100dvh] flex flex-col bg-[#FEF3C7] sm:shadow-2xl sm:border-x-4 sm:border-amber-300/60 overflow-hidden">
+    <div
+      className={`h-[100dvh] text-slate-900 font-sans antialiased flex flex-col items-center overflow-hidden selection:bg-amber-400 selection:text-black ${
+        christmasActive
+          ? 'bg-gradient-to-b from-rose-950 via-red-900 to-emerald-950'
+          : 'bg-gradient-to-b from-sky-200 via-sky-100 to-amber-100'
+      } ${gameState.settings.highPerformanceMode ? 'reduce-motion' : ''}`}
+    >
+      {christmasActive && !gameState.settings.highPerformanceMode && <SnowfallOverlay />}
+
+      <div
+        className={`relative w-full max-w-[420px] h-[100dvh] flex flex-col sm:shadow-2xl overflow-hidden ${
+          christmasActive
+            ? 'bg-gradient-to-b from-rose-50 via-amber-50 to-emerald-50 sm:border-x-4 sm:border-red-400/70'
+            : 'bg-[#FEF3C7] sm:border-x-4 sm:border-amber-300/60'
+        }`}
+      >
         {/* Top Header */}
         <Header
           points={gameState.points}
           cash={gameState.cash}
           level={levelInfo.level}
           isSignedIn={Boolean(currentUser)}
-          onOpenAccount={() => setIsAccountOpen(true)}
+          wheelCooldownRemainingMs={wheelCooldownRemainingMs}
+          wheelBoostMultiplier={activeWheelBoostMultiplier}
+          christmasActive={christmasActive}
+          onOpenWheel={() => setIsWheelOpen(true)}
           onOpenSettings={() => setIsSettingsOpen(true)}
           onNavigateToExchange={() => setActiveTab('exchange')}
         />
 
+        {transferBanner && (
+          <div className="mx-2.5 mt-1.5 bg-emerald-600 text-white px-3 py-2 rounded-2xl text-[11px] font-black shadow-md flex items-center justify-between gap-2 shrink-0">
+            <span className="flex items-center gap-1.5 min-w-0">
+              <Gift className="w-4 h-4 shrink-0 text-amber-300" />
+              <span className="truncate">{transferBanner}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setTransferBanner(null)}
+              aria-label="إغلاق الإشعار"
+              className="p-0.5 rounded-full hover:bg-emerald-500 cursor-pointer shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
         {/* Main Tab Content (Real Scroll Container) */}
-        <main className={`flex-1 min-h-0 w-full px-2.5 py-2 flex flex-col ${activeTab === 'home' ? 'overflow-hidden' : 'mobile-scroll'}`}>
+        <main className="flex-1 min-h-0 w-full px-2.5 py-2 flex flex-col mobile-scroll">
+        {(activeTab === 'shop' || activeTab === 'sell' || activeTab === 'exchange') && (
+          <div className="grid grid-cols-3 gap-1 bg-amber-100 border-2 border-amber-300 p-1 rounded-2xl mb-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setActiveTab('shop')}
+              className={`min-h-[40px] py-1.5 px-2 rounded-xl text-[11px] font-black transition cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap ${
+                activeTab === 'shop'
+                  ? 'bg-amber-500 text-slate-950 shadow-sm'
+                  : 'text-amber-950 hover:bg-amber-200/60'
+              }`}
+            >
+              <Egg className="w-3.5 h-3.5 shrink-0" />
+              <span>البيض</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('sell')}
+              className={`min-h-[40px] py-1.5 px-2 rounded-xl text-[11px] font-black transition cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap ${
+                activeTab === 'sell'
+                  ? 'bg-emerald-600 text-white shadow-sm'
+                  : 'text-amber-950 hover:bg-amber-200/60'
+              }`}
+            >
+              <Tag className="w-3.5 h-3.5 shrink-0" />
+              <span>بيع البتات</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('exchange')}
+              className={`min-h-[40px] py-1.5 px-2 rounded-xl text-[11px] font-black transition cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap ${
+                activeTab === 'exchange'
+                  ? 'bg-sky-600 text-white shadow-sm'
+                  : 'text-amber-950 hover:bg-amber-200/60'
+              }`}
+            >
+              <Coins className="w-3.5 h-3.5 shrink-0" />
+              <span>تحويل $</span>
+            </button>
+          </div>
+        )}
+
+
+
         {activeTab === 'home' && (
           <HomeTab
             totalTapPower={totalTapMultiplier}
+            baseTapPower={BASE_TAP_POWER}
             equippedPets={gameState.pets.filter(p => gameState.equippedPetIds.includes(p.instanceId))}
             comboMultiplier={comboMultiplier}
             levelInfo={levelInfo}
@@ -928,6 +1555,9 @@ export default function App() {
             autoTapRemainingLabel={
               autoTapSubInfo.status === 'active_timed' ? autoTapSubInfo.formattedShort : null
             }
+            wheelBoostMultiplier={activeWheelBoostMultiplier}
+            wheelBoostRemainingMs={wheelBoostRemainingMs}
+            christmasActive={christmasActive}
             onToggleAutoTap={() => setAutoTapRunning((v) => !v)}
             onTap={handleTap}
             floatingTexts={floatingTexts}
@@ -945,8 +1575,9 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'shop' && (
+        {(activeTab === 'shop' || activeTab === 'sell') && (
           <ExchangeShopTab
+            mode={activeTab === 'sell' ? 'sell' : 'buy'}
             cash={gameState.cash}
             levelInfo={levelInfo}
             pets={gameState.pets}
@@ -957,7 +1588,7 @@ export default function App() {
             onEquipPetInstance={handleEquipPetInstance}
             onSellPet={handleSellPet}
             onBackToHome={() => setActiveTab('home')}
-            onGoToExchange={() => setActiveTab('exchange')}
+            onGoToBuyEggs={() => setActiveTab('shop')}
           />
         )}
 
@@ -974,12 +1605,20 @@ export default function App() {
           />
         )}
 
+
+
         {activeTab === 'rank' && (
           <LeaderboardQuestsTab
             totalPointsEarned={gameState.totalPointsEarned}
             levelInfo={levelInfo}
             quests={gameState.quests}
             soundEnabled={gameState.settings.soundEnabled}
+            currentUid={currentUser?.uid || null}
+            currentDisplayName={
+              currentUser?.displayName || currentUser?.email?.split('@')[0] || null
+            }
+            currentStarkId={starkId}
+            isAdmin={isAdminUser(currentUser)}
             onClaimQuest={handleClaimQuest}
             onBackToHome={() => setActiveTab('home')}
           />
@@ -990,8 +1629,11 @@ export default function App() {
             soundEnabled={gameState.settings.soundEnabled}
             autoTapEnabled={autoTapSubInfo.isActive}
             autoTapExpiresAt={gameState.autoTapExpiresAt ?? null}
+            isFreeStoreOwner={isAdminUser(currentUser)}
+            petsCount={gameState.pets.length}
             onBackToHome={() => setActiveTab('home')}
             onPurchaseStorePet={handlePurchaseStorePet}
+            onActivateFreeAutoTap={handleOwnerFreeAutoTap}
           />
         )}
       </main>
@@ -1000,6 +1642,8 @@ export default function App() {
       <Navbar
         activeTab={activeTab}
         onChangeTab={setActiveTab}
+        pendingGiftsCount={incomingTransfers.filter((t) => t.status === 'pending').length}
+        christmasActive={christmasActive}
       />
 
       {/* Settings Modal with Changelog & STARK Credit */}
@@ -1014,25 +1658,63 @@ export default function App() {
         onResetProgress={handleResetProgress}
         soundEnabled={gameState.settings.soundEnabled}
         isSignedIn={Boolean(currentUser)}
-        accountName={currentUser?.displayName || currentUser?.email || null}
+        accountUid={currentUser?.uid || null}
+        accountStarkId={starkId}
+        accountEmail={currentUser?.email || null}
+        accountName={currentUser?.displayName || currentUser?.email?.split('@')[0] || null}
+        cash={gameState.cash}
+        pets={gameState.pets}
+        equippedPetIds={gameState.equippedPetIds}
+        incomingTransfers={incomingTransfers}
+        sentTransfers={sentTransfers}
+        onSendCash={handleSendCashToFriend}
+        onSendPet={handleSendPetToFriend}
+        onManualClaimTransfer={handleClaimIncomingTransfer}
+        syncStatus={syncStatus}
+        lastSavedText={lastSavedText}
+        autoTapRunning={autoTapRunning}
+        isOwnerAccount={isAdminUser(currentUser)}
+        christmasActive={christmasActive}
         onOpenAccount={() => setIsAccountOpen(true)}
         onGoToStore={() => setActiveTab('store')}
         onRefreshGame={handleRefreshGame}
       />
 
-      {/* Account Login / Sign Up Modal */}
+      {/* STARK Account Login / Sign Up Modal */}
       <AccountModal
         isOpen={isAccountOpen}
-        onClose={() => setIsAccountOpen(false)}
+        onClose={() => {
+          setIsAccountOpen(false);
+          setJustCreatedStarkAccount(false);
+        }}
         user={currentUser}
+        starkId={starkId}
+        starkIdLoading={starkIdLoading}
+        justCreatedStarkAccount={justCreatedStarkAccount}
         syncStatus={syncStatus}
         lastSavedText={lastSavedText}
         soundEnabled={gameState.settings.soundEnabled}
         onManualCloudSave={async () => {
           await flushCloudSave(currentUser, latestStateRef.current);
+          if (currentUser && !starkId) {
+            await syncMyStarkId(currentUser);
+          }
         }}
         onUserVerifiedRefresh={handleRefreshVerified}
         allowGuestClose
+      />
+
+      {/* Lucky Wheel Modal (10-minute cooldown, Points / Cash / Tap Power Boost) */}
+      <LuckyWheelModal
+        isOpen={isWheelOpen}
+        onClose={() => setIsWheelOpen(false)}
+        cooldownRemainingMs={wheelCooldownRemainingMs}
+        activeBoostMultiplier={activeWheelBoostMultiplier}
+        boostRemainingMs={wheelBoostRemainingMs}
+        soundEnabled={gameState.settings.soundEnabled}
+        isUnlimitedSpin={isUnlimitedWheelOwner}
+        onSpinStart={handleWheelSpinStart}
+        onSpinReward={handleWheelReward}
       />
       </div>
     </div>

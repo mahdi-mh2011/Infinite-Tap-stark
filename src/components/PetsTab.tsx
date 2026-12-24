@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { PetInstance } from '../types';
 import { PET_DEFINITIONS, EGG_TIERS, getRarityLabel } from '../data/pets';
 import { Pet3DIcon } from './Pet3DIcon';
-import { Award, Shield, Trash2, CheckCircle, Zap, TrendingUp, ArrowRight } from 'lucide-react';
+import { Award, Shield, DollarSign, CheckCircle, Zap, TrendingUp, ArrowRight } from 'lucide-react';
 import { soundManager } from '../utils/audio';
 
 interface PetsTabProps {
@@ -176,13 +176,14 @@ export const PetsTab: React.FC<PetsTabProps> = ({
                   {!isEquipped && (
                     <button
                       onClick={() => {
-                        soundManager.playClick(soundEnabled);
+                        soundManager.playExchange(soundEnabled);
                         onSellPet(instance.instanceId, sellRefund);
                       }}
-                      className="p-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-400 transition cursor-pointer"
+                      className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-black font-mono transition cursor-pointer flex items-center gap-1"
                       title={`بيع مقابل استرداد 25% ($${sellRefund})`}
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <DollarSign className="w-3.5 h-3.5" />
+                      <span>بيع {sellRefund}</span>
                     </button>
                   )}
                 </div>

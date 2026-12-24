@@ -12,6 +12,10 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidStarkId(id) {
+      return id is string && id.size() == 4 && id.matches('^[0-9]{4}$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -26,10 +30,6 @@ service cloud.firestore {
 
     function isOwner(uid) {
       return isSignedIn() && request.auth.uid == uid;
-    }
-
-    function isVerified() {
-      return isSignedIn() && request.auth.token.email_verified == true;
     }
 
     // Verified Admin account strictly checked with email_verified == true
@@ -107,8 +107,10 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'uid',
+          'starkId',
           'displayName',
           'email',
+          'photoURL',
           'points',
           'totalPointsEarned',
           'cash',
@@ -126,10 +128,12 @@ service cloud.firestore {
         ])
         && isValidId(data.uid)
         && data.uid == targetUid
+        && (!('starkId' in data) || isValidStarkId(data.starkId))
         && data.displayName is string
         && data.displayName.size() >= 1
         && data.displayName.size() <= 50
         && (!('email' in data) || (data.email is string && data.email.size() <= 120))
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
         && data.points is number && data.points >= 0 && data.points <= 1000000000000
         && data.totalPointsEarned is number && data.totalPointsEarned >= 0 && data.totalPointsEarned <= 1000000000000
         && data.cash is number && data.cash >= 0 && data.cash <= 1000000000
@@ -147,6 +151,79 @@ service cloud.firestore {
         && (!('banReason' in data) || (data.banReason is string && data.banReason.size() <= 200))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidStarkDirectoryEntry(data, targetStarkId) {
+      return data is map
+        && data.keys().hasAll(['starkId', 'uid', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['starkId', 'uid', 'displayName', 'level', 'createdAt', 'updatedAt'])
+        && isValidStarkId(data.starkId)
+        && data.starkId == targetStarkId
+        && isValidId(data.uid)
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 50
+        && (!('level' in data) || (data.level is number && data.level >= 1 && data.level <= 100000))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTransferPet(p) {
+      return p is map
+        && p.keys().hasAll(['instanceId', 'petId', 'isGolden', 'obtainedAt'])
+        && p.keys().hasOnly(['instanceId', 'petId', 'isGolden', 'obtainedAt'])
+        && p.instanceId is string && p.instanceId.size() >= 1 && p.instanceId.size() <= 64
+        && p.petId is string && p.petId.size() >= 1 && p.petId.size() <= 64
+        && p.isGolden is bool
+        && p.obtainedAt is number && p.obtainedAt >= 0;
+    }
+
+    function isValidTransfer(data) {
+      return data is map
+        && data.keys().hasAll([
+          'senderUid',
+          'senderStarkId',
+          'senderName',
+          'recipientUid',
+          'recipientStarkId',
+          'recipientName',
+          'type',
+          'cashAmount',
+          'pet',
+          'status',
+          'createdAt',
+          'claimedAt'
+        ])
+        && data.keys().hasOnly([
+          'senderUid',
+          'senderStarkId',
+          'senderName',
+          'recipientUid',
+          'recipientStarkId',
+          'recipientName',
+          'type',
+          'cashAmount',
+          'pet',
+          'status',
+          'createdAt',
+          'claimedAt'
+        ])
+        && isValidId(data.senderUid)
+        && isValidId(data.recipientUid)
+        && data.senderUid != data.recipientUid
+        && isValidStarkId(data.senderStarkId)
+        && isValidStarkId(data.recipientStarkId)
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 50
+        && data.recipientName is string && data.recipientName.size() >= 1 && data.recipientName.size() <= 50
+        && data.type in ['cash', 'pet']
+        && data.cashAmount is number && data.cashAmount >= 0 && data.cashAmount <= 1000000000
+        && (
+          (data.type == 'cash' && data.cashAmount > 0 && data.pet == null) ||
+          (data.type == 'pet' && data.cashAmount == 0 && isValidTransferPet(data.pet))
+        )
+        && data.status in ['pending', 'claimed']
+        && data.createdAt is timestamp
+        && (data.claimedAt == null || data.claimedAt is timestamp);
     }
 
     function isValidSiteConfig(cfg) {
@@ -170,6 +247,85 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Public 4-digit STARK ID directory (only displayName + starkId + uid for transfers; no list scraping)
+    match /starkDirectory/{starkId} {
+      allow get: if isSignedIn() && isValidStarkId(starkId);
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn()
+        && isValidStarkId(starkId)
+        && isValidStarkDirectoryEntry(incoming(), starkId)
+        && isOwner(incoming().uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidStarkId(starkId)
+        && isValidStarkDirectoryEntry(incoming(), starkId)
+        && isOwner(existing().uid)
+        && incoming().uid == existing().uid
+        && incoming().starkId == existing().starkId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'level', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // Atomic friend transfers (Cash or Pet) addressed by 4-digit STARK ID
+    match /transfers/{transferId} {
+      allow get: if isSignedIn()
+        && isValidId(transferId)
+        && (isAdmin() || isOwner(existing().senderUid) || isOwner(existing().recipientUid));
+
+      allow list: if isAdmin()
+        || (isSignedIn() && (existing().recipientUid == request.auth.uid || existing().senderUid == request.auth.uid));
+
+      allow create: if isSignedIn()
+        && isValidId(transferId)
+        && isValidTransfer(incoming())
+        && isOwner(incoming().senderUid)
+        && incoming().status == 'pending'
+        && incoming().claimedAt == null
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/starkDirectory/$(incoming().recipientStarkId))
+        && get(/databases/$(database)/documents/starkDirectory/$(incoming().recipientStarkId)).data.uid == incoming().recipientUid
+        && getAfter(/databases/$(database)/documents/players/$(request.auth.uid)).data.updatedAt == request.time
+        && (
+          (
+            incoming().type == 'cash'
+            && getAfter(/databases/$(database)/documents/players/$(request.auth.uid)).data.cash
+              <= get(/databases/$(database)/documents/players/$(request.auth.uid)).data.cash - incoming().cashAmount + 0.01
+          ) || (
+            incoming().type == 'pet'
+            && getAfter(/databases/$(database)/documents/players/$(request.auth.uid)).data.pets.size()
+              < get(/databases/$(database)/documents/players/$(request.auth.uid)).data.pets.size()
+          )
+        );
+
+      allow update: if isSignedIn()
+        && isValidId(transferId)
+        && isValidTransfer(incoming())
+        && isOwner(existing().recipientUid)
+        && existing().status == 'pending'
+        && incoming().status == 'claimed'
+        && incoming().claimedAt == request.time
+        && incoming().senderUid == existing().senderUid
+        && incoming().senderStarkId == existing().senderStarkId
+        && incoming().senderName == existing().senderName
+        && incoming().recipientUid == existing().recipientUid
+        && incoming().recipientStarkId == existing().recipientStarkId
+        && incoming().recipientName == existing().recipientName
+        && incoming().type == existing().type
+        && incoming().cashAmount == existing().cashAmount
+        && incoming().pet == existing().pet
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'claimedAt'])
+        && getAfter(/databases/$(database)/documents/players/$(request.auth.uid)).data.updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
     match /players/{uid} {
       // PII isolated: only owner or verified admin can read; only verified admin can list accounts
       allow get: if isSignedIn() && isValidId(uid) && (isOwner(uid) || isAdmin());
@@ -179,6 +335,7 @@ service cloud.firestore {
         && isValidId(uid)
         && isOwner(uid)
         && isValidPlayer(incoming(), uid)
+        && (!('starkId' in incoming()) || getAfter(/databases/$(database)/documents/starkDirectory/$(incoming().starkId)).data.uid == uid)
         && (!('autoTapEnabled' in incoming()) || incoming().autoTapEnabled == false)
         && (!('autoTapExpiresAt' in incoming()) || incoming().autoTapExpiresAt == null || incoming().autoTapExpiresAt == 0)
         && (!('banned' in incoming()) || incoming().banned == false)
@@ -192,11 +349,14 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Action 1: Unbanned owner saves their own progress (cannot change autoTapEnabled/banned/banReason)
+          // Action 1: Unbanned owner saves progress or claims their unique 4-digit STARK ID once
           (
             isOwner(uid)
             && (!('banned' in existing()) || existing().banned != true)
+            && (!('starkId' in existing()) || incoming().starkId == existing().starkId)
+            && (!('starkId' in incoming()) || ('starkId' in existing()) || getAfter(/databases/$(database)/documents/starkDirectory/$(incoming().starkId)).data.uid == uid)
             && incoming().diff(existing()).affectedKeys().hasOnly([
+              'starkId',
               'displayName',
               'email',
               'points',
@@ -231,6 +391,144 @@ service cloud.firestore {
         );
 
       allow delete: if false;
+    }
+
+    function isValidSupportTicket(data) {
+      return data is map
+        && data.keys().hasAll([
+          'uid',
+          'email',
+          'name',
+          'message',
+          'adminReply',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'email',
+          'name',
+          'message',
+          'adminReply',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() <= 120
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 50
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 500
+        && data.adminReply is string && data.adminReply.size() <= 1000
+        && data.status in ['pending', 'replied', 'closed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /supportTickets/{ticketId} {
+      // PII isolated: only verified admin or ticket owner can read/list
+      allow get: if isSignedIn() && isValidId(ticketId) && (isAdmin() || isOwner(existing().uid));
+      allow list: if isAdmin() || (isSignedIn() && existing().uid == request.auth.uid);
+
+      allow create: if isSignedIn()
+        && isValidId(ticketId)
+        && isValidSupportTicket(incoming())
+        && isOwner(incoming().uid)
+        && incoming().status == 'pending'
+        && incoming().adminReply == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(ticketId)
+        && isValidSupportTicket(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().name == existing().name
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Owner sends a follow-up message while ticket is open
+          (
+            isOwner(existing().uid)
+            && existing().status != 'closed'
+            && incoming().status == 'pending'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['message', 'status', 'updatedAt'])
+          ) ||
+          // Action 2: Verified Admin staff replies or closes the ticket
+          (
+            isAdmin()
+            && incoming().status in ['replied', 'closed']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['adminReply', 'status', 'updatedAt'])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    function isValidLeaderboardEntry(data, targetUid) {
+      return data is map
+        && data.keys().hasAll([
+          'uid',
+          'starkId',
+          'displayName',
+          'photoURL',
+          'totalPointsEarned',
+          'level',
+          'leagueName',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'starkId',
+          'displayName',
+          'photoURL',
+          'totalPointsEarned',
+          'level',
+          'leagueName',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == targetUid
+        && data.starkId is string
+        && data.starkId.size() <= 4
+        && (data.starkId == '' || isValidStarkId(data.starkId))
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 50
+        && data.photoURL is string
+        && data.photoURL.size() <= 500
+        && data.totalPointsEarned is number
+        && data.totalPointsEarned >= 0
+        && data.totalPointsEarned <= 1000000000000
+        && data.level is number
+        && data.level >= 1
+        && data.level <= 100000
+        && data.leagueName is string
+        && data.leagueName.size() >= 1
+        && data.leagueName.size() <= 40
+        && data.updatedAt is timestamp;
+    }
+
+    // Public non-PII leaderboard entries (no email, cash, or private data)
+    match /leaderboard/{uid} {
+      allow get: if isValidId(uid);
+      allow list: if existing().totalPointsEarned >= 0;
+
+      allow create: if isSignedIn()
+        && isValidId(uid)
+        && isValidLeaderboardEntry(incoming(), uid)
+        && (isOwner(uid) || isAdmin())
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(uid)
+        && isValidLeaderboardEntry(incoming(), uid)
+        && (isOwner(uid) || isAdmin())
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(uid);
     }
   }
 }

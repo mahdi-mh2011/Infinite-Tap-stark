@@ -9,12 +9,17 @@ import {
   Minus,
   Plus,
   Sparkles,
+  Zap,
+  TrendingUp,
+  ShieldCheck,
+  History,
 } from 'lucide-react';
 import { soundManager } from '../utils/audio';
 
 interface ExchangeTabProps {
   points: number;
   cash: number;
+  totalExchanged?: number;
   soundEnabled: boolean;
   onExchange: (pointsToExchange: number) => void;
   onBackToHome: () => void;
@@ -23,9 +28,21 @@ interface ExchangeTabProps {
 
 const RATE = 100; // 100 points = $1
 
+// Instant 1-tap conversion preset packages
+const QUICK_PACKAGES = [
+  { cash: 1, points: 100, label: '$1 كاش' },
+  { cash: 5, points: 500, label: '$5 كاش' },
+  { cash: 10, points: 1000, label: '$10 كاش' },
+  { cash: 25, points: 2500, label: '$25 كاش' },
+  { cash: 50, points: 500, label: '$50 كاش', pointsReq: 5000 },
+  { cash: 100, points: 10000, label: '$100 كاش' },
+  { cash: 500, points: 50000, label: '$500 كاش' },
+];
+
 export const ExchangeTab: React.FC<ExchangeTabProps> = ({
   points,
   cash,
+  totalExchanged = 0,
   soundEnabled,
   onExchange,
   onBackToHome,
@@ -134,60 +151,84 @@ export const ExchangeTab: React.FC<ExchangeTabProps> = ({
   };
 
   return (
-    <div className="pb-4 w-full space-y-2">
-      {/* Top Navigation Row + Compact Title */}
-      <div className="flex items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={onBackToHome}
-          className="flex items-center gap-1 bg-white hover:bg-amber-100 active:scale-95 border-2 border-amber-400 px-2.5 py-1 rounded-xl text-[11px] font-black text-amber-950 transition cursor-pointer shadow-sm shrink-0"
-        >
-          <ArrowRight className="w-3.5 h-3.5 text-amber-600" />
-          <span>رجوع</span>
-        </button>
+    <div className="pb-6 w-full space-y-2.5">
+      {/* Top Header Card */}
+      <div className="bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 text-white rounded-3xl p-3 border-2 border-emerald-400 shadow-md">
+        <div className="flex items-center justify-between gap-2 mb-2">
+          <button
+            type="button"
+            onClick={onBackToHome}
+            className="flex items-center gap-1 bg-white/20 hover:bg-white/30 active:scale-95 border border-white/40 px-2.5 py-1 rounded-xl text-[11px] font-black text-white transition cursor-pointer shrink-0"
+          >
+            <ArrowRight className="w-3.5 h-3.5" />
+            <span>رجوع</span>
+          </button>
 
-        <div className="flex items-center gap-1 bg-amber-100 border border-amber-300 px-2.5 py-1 rounded-full">
-          <ArrowLeftRight className="w-3 h-3 text-emerald-600" />
-          <span className="text-[11px] font-black text-amber-950 font-mono">100 نقطة = $1</span>
+          <div className="flex items-center gap-1 bg-black/25 border border-amber-300/60 px-3 py-1 rounded-full shadow-inner">
+            <Coins className="w-3.5 h-3.5 text-amber-300" />
+            <span className="text-xs font-black font-mono text-amber-200">100 نقطة = $1 كاش</span>
+          </div>
+
+          <button
+            type="button"
+            onClick={onGoToShop}
+            className="flex items-center gap-1 bg-amber-400 hover:bg-amber-300 active:scale-95 border border-amber-500 text-slate-950 px-2.5 py-1 rounded-xl text-[11px] font-black transition cursor-pointer shrink-0"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-amber-900" />
+            <span>شراء البيض</span>
+          </button>
         </div>
 
-        <button
-          type="button"
-          onClick={onGoToShop}
-          className="flex items-center gap-1 bg-white hover:bg-amber-50 active:scale-95 border-2 border-amber-300 px-2.5 py-1 rounded-xl text-[11px] font-black text-amber-900 transition cursor-pointer shadow-sm shrink-0"
-        >
-          <Sparkles className="w-3 h-3 text-amber-500" />
-          <span>البيض</span>
-        </button>
+        <div className="text-center pt-0.5">
+          <h2 className="text-base font-black tracking-tight flex items-center justify-center gap-1.5 drop-shadow-sm">
+            <DollarSign className="w-5 h-5 text-amber-300" />
+            <span>قائمة تحويل النقاط إلى فلوس</span>
+          </h2>
+          <p className="text-[11px] font-bold text-emerald-100 mt-0.5">
+            حوّل نقاط التكبيس فوراً إلى رصيد دولارات لشراء البيض وتطوير حيواناتك
+          </p>
+        </div>
       </div>
 
-      {/* Compact Balance Cards */}
+      {/* Account Balances Grid */}
       <div className="grid grid-cols-2 gap-2">
         <div className="bg-white border-2 border-amber-300 rounded-2xl px-3 py-2 shadow-sm">
-          <div className="flex items-center gap-1 text-amber-700">
-            <Coins className="w-3.5 h-3.5 shrink-0" />
-            <span className="text-[10px] font-bold">رصيد النقاط</span>
+          <div className="flex items-center justify-between text-amber-700 mb-0.5">
+            <span className="flex items-center gap-1 text-[10.5px] font-bold">
+              <Coins className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+              <span>رصيد النقاط</span>
+            </span>
+            <span className="text-[9.5px] font-bold text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded-md">متاح</span>
           </div>
           <span className="text-base font-black text-slate-900 font-mono block leading-tight">
             {wholePoints.toLocaleString()}
           </span>
+          <span className="text-[9px] font-bold text-slate-500 mt-0.5 block">
+            يمكنك تحويل: ${maxCashYield.toLocaleString()}
+          </span>
         </div>
 
         <div className="bg-white border-2 border-emerald-400 rounded-2xl px-3 py-2 shadow-sm">
-          <div className="flex items-center gap-1 text-emerald-700">
-            <DollarSign className="w-3.5 h-3.5 shrink-0" />
-            <span className="text-[10px] font-bold">رصيد الكاش</span>
+          <div className="flex items-center justify-between text-emerald-700 mb-0.5">
+            <span className="flex items-center gap-1 text-[10.5px] font-bold">
+              <DollarSign className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+              <span>رصيد الكاش</span>
+            </span>
+            <span className="text-[9.5px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-md">جاهز</span>
           </div>
           <span className="text-base font-black text-emerald-700 font-mono block leading-tight">
             ${cash.toLocaleString()}
           </span>
+          <span className="text-[9px] font-bold text-slate-500 mt-0.5 block">
+            {totalExchanged > 0 ? `${totalExchanged} عمليات سابقة` : 'جاهز للشراء'}
+          </span>
         </div>
       </div>
 
-      {/* Inline Feedback Banner */}
+      {/* Inline Feedback Toast */}
       {feedback && (
         <div
-          className={`rounded-2xl px-3 py-2 border-2 flex items-center gap-2 text-[11px] font-black shadow-sm ${
+          className={`rounded-2xl px-3.5 py-2.5 border-2 flex items-center gap-2 text-xs font-black shadow-sm transition-all animate-bounce ${
             feedback.type === 'success'
               ? 'bg-emerald-100 border-emerald-400 text-emerald-900'
               : 'bg-rose-100 border-rose-400 text-rose-900'
@@ -202,30 +243,109 @@ export const ExchangeTab: React.FC<ExchangeTabProps> = ({
         </div>
       )}
 
-      {/* Main Converter Card */}
-      <div className="bg-white border-2 border-amber-400 rounded-3xl p-3 shadow-md space-y-2.5">
-        {/* Manual Input + Label */}
-        <div>
-          <label htmlFor="exchange-amount" className="flex items-center justify-between text-[11px] font-black text-slate-800 mb-1">
-            <span>تحويل النقاط إلى دولارات:</span>
-            <span className="text-[10px] font-bold text-amber-700">المتاح: {maxConvertible.toLocaleString()}</span>
-          </label>
-          <input
-            id="exchange-amount"
-            type="number"
-            inputMode="numeric"
-            min={0}
-            max={maxConvertible}
-            step={RATE}
-            value={inputText}
-            onChange={handleInputChange}
-            onBlur={handleInputBlur}
-            disabled={maxConvertible < RATE}
-            className="w-full bg-amber-50 border-2 border-amber-300 focus:border-amber-500 rounded-2xl px-3 py-2 text-center text-lg font-black font-mono text-slate-900 outline-none disabled:opacity-50"
-          />
+      {/* Quick One-Tap Conversion Packages */}
+      <div className="bg-white border-2 border-amber-300 rounded-3xl p-3 shadow-sm space-y-2">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-1.5 text-xs font-black text-slate-900">
+            <Zap className="w-4 h-4 text-amber-500" />
+            <span>باقات تحويل سريعة بنقرة واحدة</span>
+          </div>
+          <span className="text-[10px] font-bold text-slate-500">سعر الصرف 1:100</span>
         </div>
 
-        {/* Thumb-friendly Stepper Buttons */}
+        <div className="grid grid-cols-2 gap-1.5">
+          {QUICK_PACKAGES.map((pkg) => {
+            const reqPts = pkg.pointsReq || pkg.points;
+            const hasEnough = wholePoints >= reqPts;
+            return (
+              <button
+                type="button"
+                key={pkg.label}
+                disabled={!hasEnough}
+                onClick={() => executeExchange(reqPts)}
+                className={`p-2 rounded-2xl border-2 transition flex items-center justify-between text-right cursor-pointer active:scale-95 ${
+                  hasEnough
+                    ? 'bg-gradient-to-r from-emerald-50 to-teal-50 hover:from-emerald-100 hover:to-teal-100 border-emerald-300 text-emerald-950 shadow-xs'
+                    : 'bg-slate-50 border-slate-200 text-slate-400 cursor-not-allowed opacity-60'
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-black leading-tight flex items-center gap-0.5 text-slate-900">
+                    <span className="text-emerald-700 font-mono">${pkg.cash}</span>
+                    <span className="text-[10px]">كاش</span>
+                  </div>
+                  <div className="text-[9.5px] font-mono text-slate-500">
+                    {reqPts.toLocaleString()} نقطة
+                  </div>
+                </div>
+
+                <div
+                  className={`px-2 py-1 rounded-xl text-[10px] font-black shrink-0 ${
+                    hasEnough
+                      ? 'bg-emerald-600 text-white shadow-xs'
+                      : 'bg-slate-200 text-slate-500'
+                  }`}
+                >
+                  {hasEnough ? 'حوّل الآن' : 'غير كافٍ'}
+                </div>
+              </button>
+            );
+          })}
+
+          {/* Quick Convert All Button */}
+          {maxConvertible >= RATE && (
+            <button
+              type="button"
+              onClick={() => executeExchange(maxConvertible)}
+              className="col-span-2 p-2 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-300 hover:from-amber-300 hover:to-yellow-200 border-2 border-amber-500 text-slate-950 font-black text-xs transition cursor-pointer active:scale-98 shadow-sm flex items-center justify-between px-3"
+            >
+              <div className="flex items-center gap-1.5">
+                <TrendingUp className="w-4 h-4 text-amber-900" />
+                <span>تحويل كل النقاط المتاحة فوراً</span>
+              </div>
+              <span className="bg-slate-950 text-amber-300 px-2 py-0.5 rounded-lg font-mono text-[11px]">
+                +${maxCashYield.toLocaleString()}
+              </span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Custom Amount Converter Card */}
+      <div className="bg-white border-2 border-emerald-400 rounded-3xl p-3 shadow-md space-y-2.5">
+        <div className="flex items-center justify-between text-xs font-black text-slate-900 border-b border-slate-100 pb-1.5">
+          <div className="flex items-center gap-1.5">
+            <ArrowLeftRight className="w-4 h-4 text-emerald-600" />
+            <span>حاسبة التحويل المخصصة</span>
+          </div>
+          <span className="text-[10px] font-bold text-amber-700">المتاح: {maxConvertible.toLocaleString()}</span>
+        </div>
+
+        {/* Manual Input */}
+        <div>
+          <label htmlFor="custom-exchange-amount" className="block text-[10.5px] font-bold text-slate-700 mb-1">
+            أدخل عدد النقاط التي تريد تحويلها:
+          </label>
+          <div className="relative">
+            <input
+              id="custom-exchange-amount"
+              type="number"
+              inputMode="numeric"
+              min={0}
+              max={maxConvertible}
+              step={RATE}
+              value={inputText}
+              onChange={handleInputChange}
+              onBlur={handleInputBlur}
+              disabled={maxConvertible < RATE}
+              placeholder="0"
+              className="w-full bg-emerald-50/60 border-2 border-emerald-300 focus:border-emerald-500 rounded-2xl px-3 py-2 text-center text-lg font-black font-mono text-slate-900 outline-none disabled:opacity-50"
+            />
+            <span className="absolute left-3 top-2.5 text-xs font-bold text-slate-500 font-mono">نقطة</span>
+          </div>
+        </div>
+
+        {/* Stepper Buttons */}
         <div className="grid grid-cols-4 gap-1.5">
           <button
             type="button"
@@ -272,12 +392,12 @@ export const ExchangeTab: React.FC<ExchangeTabProps> = ({
           max={Math.max(maxConvertible, RATE)}
           step={RATE}
           value={amount}
-          onChange={e => setClampedAmount(Number(e.target.value))}
+          onChange={(e) => setClampedAmount(Number(e.target.value))}
           disabled={maxConvertible < RATE}
           className="w-full accent-emerald-500 h-2.5 cursor-pointer touch-pan-x disabled:opacity-40"
         />
 
-        {/* Quick Percentage Buttons */}
+        {/* Quick Percentages */}
         <div className="grid grid-cols-4 gap-1.5">
           {[
             { label: '25%', value: 0.25 },
@@ -300,10 +420,10 @@ export const ExchangeTab: React.FC<ExchangeTabProps> = ({
           ))}
         </div>
 
-        {/* Yield Preview */}
-        <div className="bg-emerald-50 border-2 border-emerald-300 rounded-2xl px-3 py-2 flex items-center justify-between">
+        {/* Yield Preview Box */}
+        <div className="bg-emerald-50 border-2 border-emerald-300 rounded-2xl px-3 py-2 flex items-center justify-between shadow-xs">
           <div>
-            <span className="text-[11px] font-bold text-emerald-800 block leading-tight">ستحصل على</span>
+            <span className="text-[11px] font-bold text-emerald-800 block leading-tight">المبلغ الذي ستحصل عليه:</span>
             <span className="text-[10px] font-bold text-emerald-700 font-mono">
               مقابل {amount.toLocaleString()} نقطة
             </span>
@@ -313,15 +433,15 @@ export const ExchangeTab: React.FC<ExchangeTabProps> = ({
           </span>
         </div>
 
-        {/* Helpful Info if not enough points */}
+        {/* Warning if insufficient */}
         {wholePoints < RATE && (
-          <div className="flex items-center gap-2 bg-amber-50 border border-amber-300 rounded-xl p-2 text-[10px] font-bold text-amber-900">
+          <div className="flex items-center gap-2 bg-amber-50 border border-amber-300 rounded-xl p-2 text-[10.5px] font-bold text-amber-900">
             <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
             <span>تحتاج {RATE - wholePoints} نقطة إضافية للحد الأدنى (100 نقطة = $1).</span>
           </div>
         )}
 
-        {/* Primary Confirm Button */}
+        {/* Primary Action Button */}
         <button
           type="button"
           onClick={() => executeExchange(amount)}
@@ -335,17 +455,19 @@ export const ExchangeTab: React.FC<ExchangeTabProps> = ({
           <DollarSign className="w-4 h-4" />
           <span>{canExchange ? `تحويل الآن إلى $${cashYield.toLocaleString()}` : 'اختر 100 نقطة على الأقل'}</span>
         </button>
+      </div>
 
-        {/* One-tap Convert All shortcut when user picked less than max */}
-        {maxConvertible >= RATE && amount !== maxConvertible && (
-          <button
-            type="button"
-            onClick={() => executeExchange(maxConvertible)}
-            className="w-full py-2 rounded-2xl bg-amber-400 hover:bg-amber-300 active:scale-[0.98] border-2 border-amber-500 text-slate-950 font-black text-xs transition cursor-pointer"
-          >
-            تحويل الكل فوراً (${maxCashYield.toLocaleString()})
-          </button>
-        )}
+      {/* Information & Trust Card */}
+      <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3 text-[11px] space-y-1.5 text-slate-700">
+        <div className="flex items-center gap-1.5 font-black text-amber-900 text-xs">
+          <ShieldCheck className="w-4 h-4 text-emerald-600" />
+          <span>معلومات تهمك حول تحويل النقاط:</span>
+        </div>
+        <ul className="space-y-1 list-disc list-inside text-[10.5px] font-bold text-slate-600 pr-1">
+          <li>رتبتك ومستواك في الترتيب لا ينقصان أبداً عند تحويل النقاط إلى كاش.</li>
+          <li>سعر التحويل دقيق وثابت: كل 100 نقطة تساوي دولاراً واحداً ($1).</li>
+          <li>استخدم الكاش لشراء بيضات البتات النادرة أو إرسال الهدايا للأصدقاء.</li>
+        </ul>
       </div>
     </div>
   );

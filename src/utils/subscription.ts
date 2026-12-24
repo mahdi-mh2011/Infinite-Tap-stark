@@ -1,5 +1,7 @@
 export type SubscriptionDurationKey = 'week' | 'month' | 'quarter' | 'unlimited';
 
+export const AUTO_TAP_CLICKS_PER_SECOND = 5;
+
 export const SUBSCRIPTION_DURATION_MS: Record<Exclude<SubscriptionDurationKey, 'unlimited'>, number> = {
   week: 7 * 24 * 60 * 60 * 1000,
   month: 30 * 24 * 60 * 60 * 1000,

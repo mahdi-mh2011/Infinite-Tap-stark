@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Clock, Zap, CheckCircle2, AlertCircle, ShoppingBag, Infinity as InfinityIcon } from 'lucide-react';
-import { getAutoTapSubscriptionInfo } from '../utils/subscription';
+import { getAutoTapSubscriptionInfo, AUTO_TAP_CLICKS_PER_SECOND } from '../utils/subscription';
 
 interface SubscriptionStatusCardProps {
   autoTapEnabled?: boolean;
@@ -33,7 +33,7 @@ export const SubscriptionStatusCard: React.FC<SubscriptionStatusCardProps> = ({
             </div>
             <div className="min-w-0">
               <div className="text-xs font-black text-emerald-950 truncate">
-                اشتراك التكبيس التلقائي
+                اشتراك التكبيس التلقائي ({AUTO_TAP_CLICKS_PER_SECOND} ضغطات/ث)
               </div>
               <div className="text-[10px] font-bold text-emerald-700 flex items-center gap-1">
                 <CheckCircle2 className="w-3 h-3 shrink-0" />
@@ -90,7 +90,7 @@ export const SubscriptionStatusCard: React.FC<SubscriptionStatusCardProps> = ({
           </div>
           <div className="min-w-0">
             <div className="text-xs font-black text-emerald-950 truncate">
-              اشتراك التكبيس التلقائي
+              اشتراك التكبيس التلقائي ({AUTO_TAP_CLICKS_PER_SECOND} ضغطات/ث)
             </div>
             <div className="text-[10.5px] font-bold text-emerald-700">
               مفعّل في حسابك بدون تاريخ انتهاء (مفتوح)

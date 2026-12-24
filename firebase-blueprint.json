@@ -2,7 +2,7 @@
   "entities": {
     "PlayerProfile": {
       "title": "PlayerProfile",
-      "description": "Private cloud save and account state for an Infinite Tap player.",
+      "description": "Private cloud save and account state for an Infinite Tap STARK player.",
       "type": "object",
       "properties": {
         "uid": {
@@ -11,9 +11,16 @@
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
+        "starkId": {
+          "type": "string",
+          "description": "Unique 4-digit STARK Account ID assigned to the player.",
+          "minLength": 4,
+          "maxLength": 4,
+          "pattern": "^[0-9]{4}$"
+        },
         "displayName": {
           "type": "string",
-          "description": "Player display name shown in their profile.",
+          "description": "Player display name shown in their STARK profile.",
           "minLength": 1,
           "maxLength": 50
         },
@@ -98,6 +105,134 @@
         "updatedAt"
       ]
     },
+    "StarkDirectoryEntry": {
+      "title": "StarkDirectoryEntry",
+      "description": "Public 4-digit STARK ID directory exposing only displayName and starkId for friend lookup (strict PII isolation).",
+      "type": "object",
+      "properties": {
+        "starkId": {
+          "type": "string",
+          "description": "Unique 4-digit STARK Account ID.",
+          "minLength": 4,
+          "maxLength": 4,
+          "pattern": "^[0-9]{4}$"
+        },
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID mapped to this STARK ID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Public STARK account display name.",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "level": {
+          "type": "number",
+          "description": "Current player level derived from totalPointsEarned for level-gated friend pet gifts."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when this STARK ID was claimed."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest displayName sync."
+        }
+      },
+      "required": ["starkId", "uid", "displayName", "createdAt", "updatedAt"]
+    },
+    "FriendTransfer": {
+      "title": "FriendTransfer",
+      "description": "Atomic player-to-player cash or pet gift sent by 4-digit STARK ID.",
+      "type": "object",
+      "properties": {
+        "senderUid": {
+          "type": "string",
+          "description": "Sender Firebase Auth UID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderStarkId": {
+          "type": "string",
+          "description": "Sender 4-digit STARK ID.",
+          "minLength": 4,
+          "maxLength": 4,
+          "pattern": "^[0-9]{4}$"
+        },
+        "senderName": {
+          "type": "string",
+          "description": "Sender STARK display name.",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "recipientUid": {
+          "type": "string",
+          "description": "Recipient Firebase Auth UID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "recipientStarkId": {
+          "type": "string",
+          "description": "Recipient 4-digit STARK ID.",
+          "minLength": 4,
+          "maxLength": 4,
+          "pattern": "^[0-9]{4}$"
+        },
+        "recipientName": {
+          "type": "string",
+          "description": "Recipient STARK display name.",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "type": {
+          "type": "string",
+          "enum": ["cash", "pet"],
+          "description": "Whether the transfer contains cash or a pet."
+        },
+        "cashAmount": {
+          "type": "number",
+          "description": "Dollar amount sent when type is cash (0 when type is pet)."
+        },
+        "pet": {
+          "type": ["object", "null"],
+          "description": "Transferred pet instance when type is pet (null when type is cash)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "claimed"],
+          "description": "Claim state of the gift."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the gift was sent."
+        },
+        "claimedAt": {
+          "type": ["string", "null"],
+          "format": "date-time",
+          "description": "Server timestamp when the recipient claimed the gift (null while pending)."
+        }
+      },
+      "required": [
+        "senderUid",
+        "senderStarkId",
+        "senderName",
+        "recipientUid",
+        "recipientStarkId",
+        "recipientName",
+        "type",
+        "cashAmount",
+        "pet",
+        "status",
+        "createdAt",
+        "claimedAt"
+      ]
+    },
     "SiteConfig": {
       "title": "SiteConfig",
       "description": "Global site maintenance status controlled by the verified admin.",
@@ -119,6 +254,120 @@
         }
       },
       "required": ["isClosed", "maintenanceMessage", "updatedAt"]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "Player support ticket sent to human STARK staff and answered inside the Admin Portal.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the ticket creator.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Player email address for follow-up.",
+          "maxLength": 120
+        },
+        "name": {
+          "type": "string",
+          "description": "Player display name.",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "message": {
+          "type": "string",
+          "description": "Player question or issue sent to STARK staff.",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "adminReply": {
+          "type": "string",
+          "description": "Reply from STARK staff via Admin Portal.",
+          "maxLength": 1000
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "replied", "closed"],
+          "description": "Current resolution state of the ticket."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the ticket was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest update or staff reply."
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "name",
+        "message",
+        "adminReply",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public non-PII ranking entry for each STARK account showing display name, level, league, and lifetime score.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the player.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "starkId": {
+          "type": "string",
+          "description": "4-digit STARK ID if assigned, or empty string.",
+          "maxLength": 4,
+          "pattern": "^([0-9]{4})?$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Player STARK display name.",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "totalPointsEarned": {
+          "type": "number",
+          "description": "Lifetime points earned determining global leaderboard rank."
+        },
+        "level": {
+          "type": "number",
+          "description": "Current player level derived from totalPointsEarned."
+        },
+        "leagueName": {
+          "type": "string",
+          "description": "Arabic name of the player current league tier.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest rank sync."
+        }
+      },
+      "required": [
+        "uid",
+        "starkId",
+        "displayName",
+        "totalPointsEarned",
+        "level",
+        "leagueName",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -128,11 +377,35 @@
       },
       "description": "Owner-only private player profile and game save document."
     },
+    "/starkDirectory/{starkId}": {
+      "schema": {
+        "$ref": "#/entities/StarkDirectoryEntry"
+      },
+      "description": "Public 4-digit STARK ID directory (only displayName and starkId exposed on direct lookup)."
+    },
+    "/transfers/{transferId}": {
+      "schema": {
+        "$ref": "#/entities/FriendTransfer"
+      },
+      "description": "Atomic player-to-player cash and pet transfers addressed by 4-digit STARK ID."
+    },
     "/siteConfig/main": {
       "schema": {
         "$ref": "#/entities/SiteConfig"
       },
       "description": "Global site open/closed state readable by all visitors and writable only by verified admin."
+    },
+    "/supportTickets/{ticketId}": {
+      "schema": {
+        "$ref": "#/entities/SupportTicket"
+      },
+      "description": "Owner-only and verified-admin support tickets for human staff replies."
+    },
+    "/leaderboard/{uid}": {
+      "schema": {
+        "$ref": "#/entities/LeaderboardEntry"
+      },
+      "description": "Public non-PII global leaderboard entries showing each player's displayName, starkId, level, league, and lifetime totalPointsEarned."
     }
   }
 }

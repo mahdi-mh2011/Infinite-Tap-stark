@@ -1,15 +1,16 @@
-export type PetRarity = 'common' | 'rare' | 'epic' | 'mythic';
+export type PetRarity = 'common' | 'rare' | 'epic' | 'mythic' | 'minecraft' | 'christmas';
 
 export interface PetDefinition {
   id: string;
   nameAr: string;
   nameEn: string;
   rarity: PetRarity;
-  tapMultiplier: number; // e.g. 1.25 to 12
+  tapMultiplier: number; // e.g. 1.2 to 80.0
   cpsBonus: number;
   description: string;
   emoji: string;
   fluent3dUrl: string;
+  storeOnly?: boolean;
 }
 
 export interface PetInstance {
@@ -20,12 +21,13 @@ export interface PetInstance {
 }
 
 export interface EggTier {
-  id: 'common' | 'rare' | 'epic' | 'mythic';
+  id: 'common' | 'rare' | 'epic' | 'mythic' | 'minecraft' | 'christmas';
   nameAr: string;
   nameEn: string;
   priceCash: number;
   pricePoints: number;
   requiredLevel?: number;
+  eventOnly?: boolean;
   color: string;
   borderColor: string;
   glowColor: string;
@@ -34,6 +36,8 @@ export interface EggTier {
     rare: number;
     epic: number;
     mythic: number;
+    minecraft?: number;
+    christmas?: number;
   };
 }
 

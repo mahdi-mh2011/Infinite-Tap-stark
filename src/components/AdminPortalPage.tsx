@@ -25,17 +25,28 @@ import {
   Loader2,
   X,
   Copy,
+  MessageSquare,
+  Send,
+  Headphones,
+  Gift,
 } from 'lucide-react';
 import { auth, googleProvider } from '../firebase';
+import { PET_DEFINITIONS } from '../data/pets';
 import {
   ADMIN_EMAIL,
   CloudPlayerRecord,
   DEFAULT_MAINTENANCE_MESSAGE,
   SiteConfigState,
+  SupportTicketRecord,
   adminFindPlayerByEmail,
   adminFullResetPlayer,
   adminGiftAutoTapByEmail,
+  adminGiftPetByEmail,
+  adminGiftPetByUid,
   adminGrantCurrency,
+  adminListSupportTickets,
+  adminReplySupportTicket,
+  adminSubscribeSupportTickets,
   adminResetCurrencyKeepPets,
   adminResetPlayerPets,
   adminSetAutoTapByUid,
@@ -80,7 +91,10 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
   const isVerifiedOwner = isAdminUser(user);
 
   const [players, setPlayers] = useState<CloudPlayerRecord[]>([]);
+  const [tickets, setTickets] = useState<SupportTicketRecord[]>([]);
+  const [ticketLoadError, setTicketLoadError] = useState<string | null>(null);
   const [loadingPlayers, setLoadingPlayers] = useState(false);
+  const [ticketReplyDrafts, setTicketReplyDrafts] = useState<Record<string, string>>({});
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -102,6 +116,8 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
   const [quickPoints, setQuickPoints] = useState('10000');
   const [quickBanReason, setQuickBanReason] = useState('');
   const [giftDuration, setGiftDuration] = useState<SubscriptionDurationKey>('week');
+  const [quickPetId, setQuickPetId] = useState<string>('minecraft_steve');
+  const [quickPetGolden, setQuickPetGolden] = useState(false);
 
   // Search & filter
   const [searchQuery, setSearchQuery] = useState('');
@@ -110,6 +126,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
   // Inline per-player custom gift & ban reason editors
   const [playerCashInputs, setPlayerCashInputs] = useState<Record<string, string>>({});
   const [playerPointsInputs, setPlayerPointsInputs] = useState<Record<string, string>>({});
+  const [playerPetInputs, setPlayerPetInputs] = useState<Record<string, string>>({});
   const [banEditorUid, setBanEditorUid] = useState<string | null>(null);
   const [banEditorReason, setBanEditorReason] = useState('');
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm>(null);
@@ -142,15 +159,31 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
       setPlayers(list);
     } catch {
       showToast('error', 'تعذر تحميل قائمة الحسابات من قاعدة البيانات.');
+    }
+    try {
+      const ticketList = await adminListSupportTickets();
+      setTickets(ticketList);
+      setTicketLoadError(null);
+    } catch {
+      setTicketLoadError('تعذر تحميل تذاكر الدعم من قاعدة البيانات. تحقق من قواعد الأمان أو الصلاحيات.');
     } finally {
       setLoadingPlayers(false);
     }
   }, [isVerifiedOwner, showToast]);
 
   useEffect(() => {
-    if (isVerifiedOwner) {
-      void loadPlayers();
-    }
+    if (!isVerifiedOwner) return;
+    void loadPlayers();
+    const unsubscribeTickets = adminSubscribeSupportTickets(
+      (ticketList) => {
+        setTickets(ticketList);
+        setTicketLoadError(null);
+      },
+      () => {
+        setTicketLoadError('تعذر المزامنة اللحظية لتذاكر الدعم. اضغط تحديث التذاكر.');
+      }
+    );
+    return unsubscribeTickets;
   }, [isVerifiedOwner, loadPlayers]);
 
   const handleAdminSignIn = async () => {
@@ -169,9 +202,43 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
     try {
       await signOut(auth);
       setPlayers([]);
+      setTickets([]);
       configSyncedRef.current = false;
     } catch {
       showToast('error', 'حدث خطأ أثناء تسجيل الخروج.');
+    }
+  };
+
+  const handleReplyTicket = async (
+    ticket: SupportTicketRecord,
+    status: 'replied' | 'closed' = 'replied'
+  ) => {
+    const draft = (ticketReplyDrafts[ticket.id] ?? ticket.adminReply).trim().slice(0, 1000);
+    if (status === 'replied' && !draft) {
+      showToast('error', 'يرجى كتابة رد الموظف قبل الإرسال.');
+      return;
+    }
+    setBusyKey(`ticket_${ticket.id}`);
+    try {
+      await adminReplySupportTicket(ticket.id, draft, status);
+      setTickets((prev) =>
+        prev.map((t) =>
+          t.id === ticket.id
+            ? { ...t, adminReply: draft, status, updatedAtMs: Date.now() }
+            : t
+        )
+      );
+      setTicketReplyDrafts((prev) => ({ ...prev, [ticket.id]: '' }));
+      showToast(
+        'success',
+        status === 'closed'
+          ? `تم إغلاق تذكرة ${ticket.name}.`
+          : `تم إرسال رد الإدارة إلى ${ticket.name}.`
+      );
+    } catch {
+      showToast('error', 'تعذر إرسال الرد على التذكرة.');
+    } finally {
+      setBusyKey(null);
     }
   };
 
@@ -310,6 +377,51 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
       );
     } catch {
       showToast('error', 'تعذر تحديث حالة الحظر.');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleQuickGiftPet = async () => {
+    const clean = quickEmail.trim().toLowerCase();
+    if (!clean) {
+      showToast('error', 'يرجى إدخال البريد الإلكتروني أولاً.');
+      return;
+    }
+    setBusyKey('quick_gift_pet');
+    try {
+      const updated = await adminGiftPetByEmail(clean, quickPetId, quickPetGolden);
+      if (!updated) {
+        showToast('error', 'لم يتم العثور على حساب بهذا البريد الإلكتروني.');
+        return;
+      }
+      setPlayers((prev) => {
+        const exists = prev.some((p) => p.uid === updated.uid);
+        if (exists) return prev.map((p) => (p.uid === updated.uid ? updated : p));
+        return [updated, ...prev];
+      });
+      const petDef = PET_DEFINITIONS.find((p) => p.id === quickPetId);
+      showToast(
+        'success',
+        `تم إهداء ${petDef?.nameAr || quickPetId}${quickPetGolden ? ' الذهبي ⭐' : ''} إلى ${updated.displayName}`
+      );
+    } catch {
+      showToast('error', 'تعذر إهداء الـ Pet للاعب.');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handlePlayerGiftPet = async (player: CloudPlayerRecord) => {
+    const petId = playerPetInputs[player.uid] || quickPetId;
+    setBusyKey(`pet_${player.uid}`);
+    try {
+      const res = await adminGiftPetByUid(player.uid, petId, false);
+      patchPlayerLocal(player.uid, { petsCount: res.petsCount });
+      const petDef = PET_DEFINITIONS.find((p) => p.id === petId);
+      showToast('success', `تم إهداء ${petDef?.nameAr || petId} إلى ${player.displayName}.`);
+    } catch {
+      showToast('error', 'تعذر إهداء الـ Pet للاعب.');
     } finally {
       setBusyKey(null);
     }
@@ -517,7 +629,8 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
       return (
         p.displayName.toLowerCase().includes(q) ||
         p.email.toLowerCase().includes(q) ||
-        p.uid.toLowerCase().includes(q)
+        p.uid.toLowerCase().includes(q) ||
+        (p.starkId && p.starkId.toLowerCase().includes(q.replace(/^#/, '')))
       );
     });
   }, [players, searchQuery, filter]);
@@ -857,6 +970,182 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
           </div>
         </section>
 
+        {/* Support Tickets & Staff Replies Card (Real-time) */}
+        <section className="bg-slate-900 border border-indigo-500/35 rounded-3xl p-4 sm:p-5 space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-indigo-500/20 border border-indigo-400/40 text-indigo-300 flex items-center justify-center shrink-0">
+                <Headphones className="w-4.5 h-4.5" />
+              </div>
+              <div>
+                <h2 className="text-sm font-black text-white flex items-center gap-2">
+                  <span>تذاكر الدعم والرد على اللاعبين</span>
+                  {tickets.filter((t) => t.status === 'pending').length > 0 && (
+                    <span className="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black">
+                      {tickets.filter((t) => t.status === 'pending').length} بانتظار الرد
+                    </span>
+                  )}
+                </h2>
+                <p className="text-[11px] text-slate-400 font-semibold">
+                  الطلبات المحوّلة من الدعم الفني للموظف المختص — تصل تلقائياً ويظهر ردّك فوراً لدى اللاعب
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={loadingPlayers}
+              onClick={() => void loadPlayers()}
+              className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[11px] font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingPlayers ? 'animate-spin' : ''}`} />
+              <span>تحديث التذاكر</span>
+            </button>
+          </div>
+
+          {ticketLoadError && (
+            <div className="rounded-2xl bg-rose-950/60 border border-rose-500/40 px-3.5 py-2.5 text-xs font-bold text-rose-200">
+              {ticketLoadError}
+            </div>
+          )}
+
+          {tickets.length === 0 ? (
+            <div className="rounded-2xl bg-slate-950/70 border border-slate-800 p-6 text-center">
+              <MessageSquare className="w-6 h-6 text-slate-600 mx-auto mb-1.5" />
+              <p className="text-xs font-bold text-slate-400">
+                لا توجد طلبات دعم فني بانتظار الموظف المختص حالياً.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {tickets.map((ticket) => {
+                const isTicketBusy = busyKey === `ticket_${ticket.id}`;
+                const draftVal = ticketReplyDrafts[ticket.id] ?? '';
+                const ticketPlayer = players.find((p) => p.uid === ticket.uid) ?? null;
+                const ticketPlayerLvl = ticketPlayer
+                  ? getLevelInfo(ticketPlayer.totalPointsEarned).level
+                  : null;
+                return (
+                  <div
+                    key={ticket.id}
+                    className={`rounded-2xl border p-3.5 space-y-2.5 ${
+                      ticket.status === 'pending'
+                        ? 'bg-amber-950/20 border-amber-500/40'
+                        : ticket.status === 'replied'
+                          ? 'bg-emerald-950/15 border-emerald-500/35'
+                          : 'bg-slate-950/70 border-slate-800 opacity-80'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-xs font-black text-white">{ticket.name}</span>
+                          {ticketPlayerLvl !== null && (
+                            <span className="text-[10px] font-mono font-black px-2 py-0.5 rounded-lg bg-slate-800 text-amber-300 border border-slate-700">
+                              Lv.{ticketPlayerLvl}
+                            </span>
+                          )}
+                          <span
+                            className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
+                              ticket.status === 'pending'
+                                ? 'bg-amber-400/20 text-amber-300 border border-amber-400/40'
+                                : ticket.status === 'replied'
+                                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                                  : 'bg-slate-700 text-slate-300'
+                            }`}
+                          >
+                            {ticket.status === 'pending'
+                              ? 'بانتظار الموظف المختص'
+                              : ticket.status === 'replied'
+                                ? 'تم الرد'
+                                : 'مغلقة'}
+                          </span>
+                        </div>
+                        <p className="text-[11px] font-mono text-slate-400 mt-0.5" dir="ltr">
+                          {ticket.email}
+                        </p>
+                      </div>
+                    </div>
+
+                    {ticketPlayer && (
+                      <div className="flex flex-wrap gap-1.5 text-[10px] font-bold">
+                        <span className="px-2 py-0.5 rounded-lg bg-slate-950 border border-slate-800 text-emerald-300 font-mono">
+                          كاش: ${ticketPlayer.cash.toLocaleString()}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-lg bg-slate-950 border border-slate-800 text-amber-300 font-mono">
+                          نقاط: {Math.floor(ticketPlayer.points).toLocaleString()}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-lg bg-slate-950 border border-slate-800 text-sky-300 font-mono">
+                          Pets: {ticketPlayer.petsCount} (مجهّز {ticketPlayer.equippedPetIds.length})
+                        </span>
+                        <span className="px-2 py-0.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-200">
+                          {ticketPlayer.autoTapEnabled ? 'التلقائي: مفعّل' : 'التلقائي: غير مفعّل'}
+                        </span>
+                        {ticketPlayer.banned && (
+                          <span className="px-2 py-0.5 rounded-lg bg-rose-950/60 border border-rose-500/40 text-rose-300">
+                            محظور{ticketPlayer.banReason ? `: ${ticketPlayer.banReason}` : ''}
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="rounded-xl bg-slate-950 border border-slate-800 p-2.5 text-xs text-slate-100 leading-relaxed">
+                      <span className="text-[10px] font-black text-indigo-300 block mb-1">
+                        رسالة اللاعب:
+                      </span>
+                      <p className="whitespace-pre-wrap">{ticket.message}</p>
+                    </div>
+
+                    {ticket.adminReply && (
+                      <div className="rounded-xl bg-emerald-950/40 border border-emerald-500/30 p-2.5 text-xs text-emerald-100 leading-relaxed">
+                        <span className="text-[10px] font-black text-emerald-300 block mb-1">
+                          رد الإدارة الحالي:
+                        </span>
+                        <p className="whitespace-pre-wrap">{ticket.adminReply}</p>
+                      </div>
+                    )}
+
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="text"
+                        value={draftVal}
+                        onChange={(e) =>
+                          setTicketReplyDrafts((prev) => ({
+                            ...prev,
+                            [ticket.id]: e.target.value.slice(0, 1000),
+                          }))
+                        }
+                        placeholder="اكتب رد الموظف باللغة العربية هنا..."
+                        className="flex-1 rounded-xl bg-slate-950 border border-slate-700 focus:border-indigo-400 px-3 py-2 text-xs text-white outline-none"
+                      />
+                      <div className="flex gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={isTicketBusy}
+                          onClick={() => void handleReplyTicket(ticket, 'replied')}
+                          className="px-3.5 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          <span>إرسال الرد</span>
+                        </button>
+                        {ticket.status !== 'closed' && (
+                          <button
+                            type="button"
+                            disabled={isTicketBusy}
+                            onClick={() => void handleReplyTicket(ticket, 'closed')}
+                            className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-xs font-bold cursor-pointer disabled:opacity-50"
+                          >
+                            إغلاق
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
         {/* Quick Actions by Email */}
         <section className="bg-slate-900 border border-amber-500/30 rounded-3xl p-4 sm:p-5 space-y-4">
           <div className="flex items-center gap-2.5">
@@ -948,6 +1237,43 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
                 placeholder="مثال: مخالفة شروط اللعبة"
                 className="w-full rounded-2xl bg-slate-950 border border-slate-700 focus:border-rose-400 px-3.5 py-2 text-xs text-slate-100 outline-none"
               />
+            </div>
+
+            <div className="md:col-span-2 rounded-2xl bg-slate-950/70 border border-purple-500/30 p-3 space-y-2">
+              <label className="block text-[11px] font-bold text-purple-300">
+                إهداء Pet محدد للاعب (بما فيها بتات ماين كرافت والمتجر)
+              </label>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={quickPetId}
+                  onChange={(e) => setQuickPetId(e.target.value)}
+                  className="flex-1 min-w-[200px] rounded-xl bg-slate-900 border border-slate-700 focus:border-purple-400 px-3 py-2 text-xs text-white font-bold outline-none"
+                >
+                  {PET_DEFINITIONS.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.emoji} {p.nameAr} (قوة ×{p.tapMultiplier})
+                    </option>
+                  ))}
+                </select>
+                <label className="flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-slate-900 border border-slate-700 text-[11px] font-bold text-amber-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={quickPetGolden}
+                    onChange={(e) => setQuickPetGolden(e.target.checked)}
+                    className="accent-amber-400"
+                  />
+                  <span>ذهبي ⭐ (×3)</span>
+                </label>
+                <button
+                  type="button"
+                  disabled={busyKey !== null}
+                  onClick={() => void handleQuickGiftPet()}
+                  className="py-2 px-3.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-[11px] font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <Gift className="w-3.5 h-3.5" />
+                  <span>إهداء Pet بالإيميل</span>
+                </button>
+              </div>
             </div>
           </div>
 
@@ -1115,6 +1441,11 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
                           <h3 className="text-sm font-black text-white truncate">
                             {player.displayName}
                           </h3>
+                          {player.starkId && (
+                            <span className="text-[10px] font-mono font-black px-2 py-0.5 rounded-lg bg-sky-500/20 text-sky-300 border border-sky-400/40" dir="ltr">
+                              ID #{player.starkId}
+                            </span>
+                          )}
                           <span className="text-[10px] font-mono font-black px-2 py-0.5 rounded-lg bg-slate-800 text-amber-300 border border-slate-700">
                             Lv.{lvl}
                           </span>
@@ -1244,6 +1575,35 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
                         className="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-black shrink-0 cursor-pointer disabled:opacity-50"
                       >
                         منح
+                      </button>
+                    </div>
+
+                    {/* Inline Pet Gift Row */}
+                    <div className="flex items-center gap-1.5">
+                      <select
+                        value={playerPetInputs[player.uid] || quickPetId}
+                        onChange={(e) =>
+                          setPlayerPetInputs((prev) => ({
+                            ...prev,
+                            [player.uid]: e.target.value,
+                          }))
+                        }
+                        className="flex-1 min-w-0 rounded-xl bg-slate-950 border border-slate-700 focus:border-purple-400 px-2.5 py-1.5 text-[11px] text-purple-200 font-bold outline-none"
+                      >
+                        {PET_DEFINITIONS.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.emoji} {p.nameAr} (×{p.tapMultiplier})
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => void handlePlayerGiftPet(player)}
+                        className="px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-[11px] font-black shrink-0 cursor-pointer disabled:opacity-50 flex items-center gap-1"
+                      >
+                        <Gift className="w-3 h-3" />
+                        <span>إهداء Pet</span>
                       </button>
                     </div>
 
