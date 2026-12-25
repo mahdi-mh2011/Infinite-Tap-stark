@@ -4,7 +4,6 @@ import {
   DollarSign,
   Settings,
   Shield,
-  Users,
 } from 'lucide-react';
 import { getLeagueForLevel } from '../utils/level';
 import { formatCountdownMMSS } from '../utils/wheel';
@@ -18,7 +17,6 @@ interface HeaderProps {
   wheelBoostMultiplier?: number;
   christmasActive?: boolean;
   maxWidthClass?: string;
-  onOpenChat: () => void;
   onOpenWheel: () => void;
   onOpenSettings: () => void;
   onNavigateToExchange: () => void;
@@ -52,7 +50,6 @@ export const Header: React.FC<HeaderProps> = ({
   wheelBoostMultiplier = 1,
   christmasActive = false,
   maxWidthClass = 'max-w-[420px]',
-  onOpenChat,
   onOpenWheel,
   onOpenSettings,
   onNavigateToExchange,
@@ -133,18 +130,6 @@ export const Header: React.FC<HeaderProps> = ({
                   ×{wheelBoostMultiplier}
                 </span>
               )}
-            </button>
-
-            {/* Clans Hub Trigger — positioned right between Wheel and Settings */}
-            <button
-              type="button"
-              onClick={onOpenChat}
-              className="relative h-10 px-2.5 sm:px-3 flex items-center justify-center gap-1.5 rounded-2xl bg-sky-600 hover:bg-sky-500 active:scale-95 border-2 border-sky-700 text-white transition cursor-pointer shadow-sm shrink-0"
-              aria-label="كلانات Infinite Tap · STARK"
-              title="كلانات Infinite Tap · STARK"
-            >
-              <Users className="w-4.5 h-4.5 shrink-0" />
-              <span className="text-xs font-black whitespace-nowrap hidden min-[420px]:inline">الكلان</span>
             </button>
 
             {/* Settings Trigger */}

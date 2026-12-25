@@ -51,7 +51,6 @@ import {
   saveWheelState,
 } from './utils/wheel';
 import { auth } from './firebase';
-import { GlobalChatPanel } from './components/GlobalChatPanel';
 import { StarkMessagesModal } from './components/StarkMessagesModal';
 import { postUnlockedPetShareCard } from './services/starkClanService';
 import {
@@ -264,7 +263,6 @@ export default function App() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isAccountOpen, setIsAccountOpen] = useState(false);
   const [isWheelOpen, setIsWheelOpen] = useState(false);
-  const [isChatOpen, setIsChatOpen] = useState(false);
   const [isStarkMessagesOpen, setIsStarkMessagesOpen] = useState(false);
   const [siteConfig, setSiteConfig] = useState<SiteConfigState>({
     isClosed: false,
@@ -1036,7 +1034,6 @@ export default function App() {
   );
 
   const effectiveAutoTapActive = autoTapSubInfo.isActive || infinityTabOneInfo.isActive;
-  const hasVoiceSubscription = isAdminUser(currentUser) || infinityTabOneInfo.isActive;
 
   const savedFriendsForStore = React.useMemo<SavedFriendQuickEntry[]>(() => {
     if (!currentUser) return [];
@@ -1781,18 +1778,6 @@ export default function App() {
     );
   }
 
-  // Chat-only mute (watch-only) — NEVER locks the player out of the game or account
-  const isChatMuted = Boolean(
-    currentUser &&
-      !isAdminUser(currentUser) &&
-      (activeBanDoc?.banned || localChatMuteLock)
-  );
-  const effectiveChatBanReason =
-    activeBanDoc?.reason || localChatMuteLock?.reason || '';
-  const effectiveChatWarnings = isChatMuted
-    ? Math.max(2, activeBanDoc?.warnings ?? 2)
-    : Math.max(activeBanDoc?.warnings ?? 0, localChatWarnings);
-
   // Site Closed / Maintenance Mode Screen
   if (siteConfig.isClosed && !devBypassMaintenance) {
     return (
@@ -1876,7 +1861,6 @@ export default function App() {
           wheelBoostMultiplier={activeWheelBoostMultiplier}
           christmasActive={christmasActive}
           maxWidthClass={activeEditionSpec.headerMaxWidthClass}
-          onOpenChat={() => setIsChatOpen(true)}
           onOpenWheel={() => setIsWheelOpen(true)}
           onOpenSettings={() => setIsSettingsOpen(true)}
           onNavigateToExchange={() => setActiveTab('exchange')}
@@ -2176,47 +2160,6 @@ export default function App() {
         onSpinReward={handleWheelReward}
       />
 
-      {/* Full-Screen Clans Panel (Infinite Tap · STARK) */}
-      <GlobalChatPanel
-        isOpen={isChatOpen}
-        onClose={() => setIsChatOpen(false)}
-        currentUid={currentUser?.uid || null}
-        currentDisplayName={
-          currentUser?.displayName || currentUser?.email?.split('@')[0] || 'لاعب STARK'
-        }
-        currentEmail={currentUser?.email || null}
-        currentLevel={levelInfo.level}
-        currentTotalPoints={gameState.totalPointsEarned}
-        clanId={gameState.clanId ?? null}
-        clanName={gameState.clanName ?? null}
-        savedFriends={savedFriendsForStore}
-        onClanUpdated={(nextClanId, nextClanName) => {
-          skipNextCloudSaveRef.current = true;
-          setGameState((prev) => ({
-            ...prev,
-            clanId: nextClanId,
-            clanName: nextClanName,
-          }));
-        }}
-        isAdmin={isAdminUser(currentUser)}
-        hasVoiceSubscription={hasVoiceSubscription}
-        isBanned={isChatMuted}
-        banReason={effectiveChatBanReason}
-        chatWarnings={effectiveChatWarnings}
-        soundEnabled={gameState.settings.soundEnabled}
-        onOpenAccount={() => setIsAccountOpen(true)}
-        onGoToInfinityStore={() => {
-          setIsChatOpen(false);
-          setActiveTab('store');
-        }}
-        onWarningIssued={(_reason, _msg, warnings) => {
-          setLocalChatWarnings(warnings);
-        }}
-        onChatMuted={(reason, offendingMessage) => {
-          setLocalChatMuteLock({ reason, offendingMessage });
-          setLocalChatWarnings(2);
-        }}
-      />
 
       {/* Telegram-Style Messaging System & Stark Admin Console */}
       <StarkMessagesModal
