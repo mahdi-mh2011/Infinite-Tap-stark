@@ -16,6 +16,7 @@ interface HeaderProps {
   wheelCooldownRemainingMs: number;
   wheelBoostMultiplier?: number;
   christmasActive?: boolean;
+  maxWidthClass?: string;
   onOpenWheel: () => void;
   onOpenSettings: () => void;
   onNavigateToExchange: () => void;
@@ -48,6 +49,7 @@ export const Header: React.FC<HeaderProps> = ({
   wheelCooldownRemainingMs,
   wheelBoostMultiplier = 1,
   christmasActive = false,
+  maxWidthClass = 'max-w-[420px]',
   onOpenWheel,
   onOpenSettings,
   onNavigateToExchange,
@@ -57,108 +59,108 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <header
-      className={`shrink-0 z-30 backdrop-blur-md border-b-2 px-2.5 pt-[max(0.45rem,env(safe-area-inset-top))] pb-2 shadow-sm ${
+      className={`shrink-0 z-30 backdrop-blur-md border-b-2 px-3 sm:px-5 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2.5 shadow-sm ${
         christmasActive
           ? 'bg-gradient-to-r from-red-900/95 via-rose-800/95 to-emerald-900/95 border-amber-400/80'
           : 'bg-[#FFFBEB]/95 border-amber-300/70'
       }`}
     >
-      <div className="w-full max-w-[420px] mx-auto space-y-1.5">
-        {/* Row 1: Rank Area — Lucky Wheel (Center) — Settings */}
-        <div className="flex items-center justify-between gap-2">
+      <div className={`w-full ${maxWidthClass} mx-auto space-y-2`}>
+        {/* Row 1: Brand/Rank — Lucky Wheel — Settings */}
+        <div className="flex items-center justify-between gap-2.5">
           {/* Rank / Level Zone */}
-          <div className="flex items-center gap-1 min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0">
             <div
-              className={`px-1.5 py-1 rounded-xl shadow-sm border flex items-center gap-0.5 shrink-0 ${
+              className={`px-2 py-1.5 rounded-xl shadow-sm border flex items-center gap-1 shrink-0 ${
                 christmasActive
                   ? 'bg-gradient-to-tr from-red-600 to-amber-500 border-amber-200 text-white'
                   : 'bg-gradient-to-tr from-amber-500 to-yellow-400 border-yellow-200 text-slate-950'
               }`}
             >
               <Shield
-                className={`w-3 h-3 shrink-0 ${
+                className={`w-3.5 h-3.5 shrink-0 ${
                   christmasActive ? 'fill-white text-amber-200' : 'fill-slate-950 text-amber-300'
                 }`}
               />
-              <span className="text-[10px] font-black tracking-wide">
+              <span className="text-[11px] font-black tracking-wide whitespace-nowrap">
                 {christmasActive ? 'STARK 🎄' : 'STARK'}
               </span>
             </div>
             <div
-              className={`flex items-center gap-1 px-2 py-1 rounded-xl text-[10px] font-black border shadow-inner min-w-0 ${currentLeague.color}`}
+              className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-black border shadow-inner min-w-0 ${currentLeague.color}`}
               title={`الدوري: ${currentLeague.name}`}
             >
               <span className="shrink-0">{currentLeague.badge}</span>
               <span className="font-mono shrink-0">Lv.{level}</span>
-              <span className="text-[9.5px] truncate">{currentLeague.name}</span>
+              <span className="text-[10.5px] truncate hidden min-[380px]:inline">{currentLeague.name}</span>
             </div>
           </div>
 
-          {/* Center Zone: Lucky Wheel Trigger (between Rank & Settings) */}
-          <button
-            type="button"
-            onClick={onOpenWheel}
-            aria-label={
-              isWheelReady
-                ? 'فتح عجلة الحظ الجاهزة للتدوير'
-                : `عجلة الحظ - متاح بعد ${formatCountdownMMSS(wheelCooldownRemainingMs)}`
-            }
-            title={
-              isWheelReady
-                ? 'عجلة الحظ جاهزة للتدوير!'
-                : `عجلة الحظ متاحة بعد ${formatCountdownMMSS(wheelCooldownRemainingMs)}`
-            }
-            className={`relative h-9 px-2.5 rounded-2xl border-2 flex items-center justify-center gap-1.5 active:scale-95 transition cursor-pointer shadow-sm shrink-0 ${
-              isWheelReady
-                ? 'bg-slate-900 hover:bg-slate-800 border-amber-400 text-amber-300 font-black'
-                : 'bg-white hover:bg-amber-50 border-amber-300 text-amber-900 font-bold'
-            }`}
-          >
-            <MiniWheelGlyph spinning={isWheelReady} />
-            {isWheelReady ? (
-              <span className="text-[10.5px] font-black whitespace-nowrap">
-                العجلة
-              </span>
-            ) : (
-              <span className="text-[10px] font-mono font-black tabular-nums whitespace-nowrap">
-                {formatCountdownMMSS(wheelCooldownRemainingMs)}
-              </span>
-            )}
-            {wheelBoostMultiplier > 1 && (
-              <span className="text-[9px] font-black bg-indigo-600 text-white px-1 py-0.5 rounded-md leading-none">
-                ×{wheelBoostMultiplier}
-              </span>
-            )}
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {/* Lucky Wheel Trigger */}
+            <button
+              type="button"
+              onClick={onOpenWheel}
+              aria-label={
+                isWheelReady
+                  ? 'فتح عجلة الحظ الجاهزة للتدوير'
+                  : `عجلة الحظ - متاح بعد ${formatCountdownMMSS(wheelCooldownRemainingMs)}`
+              }
+              title={
+                isWheelReady
+                  ? 'عجلة الحظ جاهزة للتدوير!'
+                  : `عجلة الحظ متاحة بعد ${formatCountdownMMSS(wheelCooldownRemainingMs)}`
+              }
+              className={`relative h-10 px-3 rounded-2xl border-2 flex items-center justify-center gap-1.5 active:scale-95 transition cursor-pointer shadow-sm shrink-0 ${
+                isWheelReady
+                  ? 'bg-slate-900 hover:bg-slate-800 border-amber-400 text-amber-300 font-black'
+                  : 'bg-white hover:bg-amber-50 border-amber-300 text-amber-900 font-bold'
+              }`}
+            >
+              <MiniWheelGlyph spinning={isWheelReady} />
+              {isWheelReady ? (
+                <span className="text-xs font-black whitespace-nowrap">العجلة</span>
+              ) : (
+                <span className="text-[11px] font-mono font-black tabular-nums whitespace-nowrap">
+                  {formatCountdownMMSS(wheelCooldownRemainingMs)}
+                </span>
+              )}
+              {wheelBoostMultiplier > 1 && (
+                <span className="text-[10px] font-black bg-indigo-600 text-white px-1.5 py-0.5 rounded-md leading-none">
+                  ×{wheelBoostMultiplier}
+                </span>
+              )}
+            </button>
 
-          {/* Settings Zone (STARK ID lives exclusively inside Settings) */}
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            className="relative w-9 h-9 flex items-center justify-center rounded-2xl bg-white hover:bg-amber-50 active:scale-95 border-2 border-amber-300 text-slate-700 transition cursor-pointer shadow-sm shrink-0"
-            aria-label="الإعدادات"
-            title="الإعدادات وستارك ID"
-          >
-            <Settings className="w-4 h-4 text-amber-600" />
-            {!isSignedIn && (
-              <span className="w-2.5 h-2.5 rounded-full bg-rose-500 border-2 border-white absolute -top-0.5 -right-0.5" />
-            )}
-          </button>
+            {/* Settings Trigger */}
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="relative w-10 h-10 flex items-center justify-center rounded-2xl bg-white hover:bg-amber-50 active:scale-95 border-2 border-amber-300 text-slate-700 transition cursor-pointer shadow-sm shrink-0"
+              aria-label="الإعدادات"
+              title="الإعدادات وSTARK ID"
+            >
+              <Settings className="w-5 h-5 text-amber-600" />
+              {!isSignedIn && (
+                <span className="w-2.5 h-2.5 rounded-full bg-rose-500 border-2 border-white absolute -top-0.5 -right-0.5" />
+              )}
+            </button>
+          </div>
         </div>
 
-        {/* Row 2: Wide, Easy-to-Read & Easy-to-Tap Balance Pills */}
-        <div className="grid grid-cols-2 gap-1.5">
+        {/* Row 2: Wide, Easy-to-Read & Easy-to-Tap Balance Buttons */}
+        <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
             onClick={onNavigateToExchange}
-            className="min-h-[34px] flex items-center justify-between gap-1.5 bg-white hover:bg-amber-50 active:scale-[0.98] border-2 border-amber-300 px-2.5 py-1 rounded-2xl transition cursor-pointer shadow-sm"
+            className="min-h-[42px] flex items-center justify-between gap-2 bg-white hover:bg-amber-50 active:scale-[0.98] border-2 border-amber-300 px-3 py-1.5 rounded-2xl transition cursor-pointer shadow-sm"
             title="فتح صفحة تحويل النقاط"
           >
-            <span className="flex items-center gap-1 text-[10px] font-bold text-amber-800 shrink-0">
-              <Coins className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+            <span className="flex items-center gap-1.5 text-xs font-bold text-amber-800 shrink-0">
+              <Coins className="w-4 h-4 text-amber-500 shrink-0" />
               <span>النقاط</span>
             </span>
-            <span className="text-xs font-black text-slate-900 font-mono truncate tabular-nums">
+            <span className="text-sm font-black text-slate-900 font-mono truncate tabular-nums">
               {Math.floor(points).toLocaleString()}
             </span>
           </button>
@@ -166,14 +168,14 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             type="button"
             onClick={onNavigateToExchange}
-            className="min-h-[34px] flex items-center justify-between gap-1.5 bg-white hover:bg-emerald-50 active:scale-[0.98] border-2 border-emerald-400 px-2.5 py-1 rounded-2xl transition cursor-pointer shadow-sm"
+            className="min-h-[42px] flex items-center justify-between gap-2 bg-white hover:bg-emerald-50 active:scale-[0.98] border-2 border-emerald-400 px-3 py-1.5 rounded-2xl transition cursor-pointer shadow-sm"
             title="التحويل إلى دولارات"
           >
-            <span className="flex items-center gap-0.5 text-[10px] font-bold text-emerald-800 shrink-0">
-              <DollarSign className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+            <span className="flex items-center gap-1 text-xs font-bold text-emerald-800 shrink-0">
+              <DollarSign className="w-4 h-4 text-emerald-600 shrink-0" />
               <span>الكاش</span>
             </span>
-            <span className="text-xs font-black text-emerald-700 font-mono truncate tabular-nums">
+            <span className="text-sm font-black text-emerald-700 font-mono truncate tabular-nums">
               ${cash.toLocaleString()}
             </span>
           </button>

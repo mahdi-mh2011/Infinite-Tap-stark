@@ -150,7 +150,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     try {
       await signInWithPopup(auth, googleProvider);
       soundManager.playExchange(soundEnabled);
-      setInfoMsg('تم تسجيل الدخول في ستارك ID السحابي بنجاح!');
+      setInfoMsg('تم تسجيل الدخول في STARK ID السحابي بنجاح!');
     } catch (err: unknown) {
       const code = (err as { code?: string })?.code ?? '';
       setErrorMsg(getArabicAuthError(code));
@@ -218,7 +218,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
           // Ignored
         }
         soundManager.playExchange(soundEnabled);
-        setInfoMsg('تم إنشاء ستارك ID الخاص بك بنجاح!');
+        setInfoMsg('تم إنشاء STARK ID الخاص بك بنجاح!');
       } else {
         await signInWithEmailAndPassword(auth, trimmedEmail, password);
         soundManager.playExchange(soundEnabled);
@@ -340,10 +340,10 @@ export const AccountModal: React.FC<AccountModalProps> = ({
           </div>
           <div>
             <h3 className="text-sm font-black text-slate-900 leading-tight">
-              {user ? 'إدارة حساب ستارك ID' : 'دخول أو إنشاء ستارك ID'}
+              {user ? 'إدارة حساب STARK ID' : 'دخول أو إنشاء STARK ID'}
             </h3>
             <span className="text-[10px] font-bold text-amber-800">
-              {user ? 'إعدادات الحساب والأمان' : 'رقم ستارك ID فريد من 4 أرقام'}
+              {user ? 'إعدادات الحساب والأمان · STARK' : 'رقم STARK ID فريد من 6 أرقام'}
             </span>
           </div>
         </div>
@@ -392,23 +392,23 @@ export const AccountModal: React.FC<AccountModalProps> = ({
             <form onSubmit={handleUpdateAccountProfile} className="space-y-3">
               {justCreatedStarkAccount && starkId && (
                 <div className="bg-gradient-to-l from-emerald-600 to-teal-500 text-white rounded-2xl p-3 shadow-md border-2 border-emerald-300 text-center space-y-1">
-                  <div className="text-xs font-black">أهلاً بك في ستارك ID!</div>
+                  <div className="text-xs font-black">أهلاً بك في STARK ID!</div>
                   <p className="text-[10.5px] font-bold text-emerald-50">
-                    رقم ستارك ID الخاص بك المكون من 4 أرقام:
+                    رقم STARK ID الخاص بك المكون من 6 أرقام:
                   </p>
-                  <div className="text-2xl font-mono font-black tracking-[0.25em] text-amber-200 tabular-nums" dir="ltr">
+                  <div className="text-2xl font-mono font-black tracking-[0.2em] text-amber-200 tabular-nums" dir="ltr">
                     #{starkId}
                   </div>
                 </div>
               )}
 
-              {/* STARK 4-Digit ID Box */}
+              {/* STARK 6-Digit ID Box */}
               <div className="bg-slate-900 text-white border-2 border-amber-400 rounded-2xl p-3.5 shadow-md">
                 <div className="flex items-center justify-between gap-2">
                   <div>
-                    <span className="text-[10px] font-black text-amber-300 block">رقم ستارك ID (ثابت ومحمي)</span>
-                    <div className="text-2xl font-mono font-black tracking-[0.22em] text-white mt-0.5 tabular-nums" dir="ltr">
-                      {starkId ? `#${starkId}` : starkIdLoading ? '....' : 'غير جاهز'}
+                    <span className="text-[10px] font-black text-amber-300 block">رقم STARK ID (خاص · ثابت ومحمي)</span>
+                    <div className="text-2xl font-mono font-black tracking-[0.18em] text-white mt-0.5 tabular-nums" dir="ltr">
+                      {starkId ? `#${starkId}` : starkIdLoading ? '......' : 'غير جاهز'}
                     </div>
                   </div>
                   {starkId && (
@@ -423,7 +423,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   )}
                 </div>
                 <p className="text-[10px] font-bold text-slate-300 mt-1.5">
-                  رقم ستارك ID والبريد الإلكتروني ثابتان ولا يمكن تغييرهما للحفاظ على أمان حسابك.
+                  احفظ رقم STARK ID الخاص بك ولا يظهر في الترتيب العام. ثابت ولا يمكن تغييره للحفاظ على أمان حسابك.
                 </p>
               </div>
 
@@ -446,7 +446,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   </div>
                 </div>
 
-                {/* Locked Email (Microsoft Style: Email cannot be changed) */}
+                {/* Locked Email (Email cannot be changed) */}
                 <div className="space-y-1">
                   <label className="text-[10px] font-black text-slate-700 flex items-center justify-between">
                     <span>البريد الإلكتروني (ممنوع تغييره)</span>
@@ -539,7 +539,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                     setErrorMsg(null);
                     setInfoMsg(null);
                     await onManualCloudSave();
-                    setInfoMsg('تم حفظ تقدمك في ستارك ID بنجاح!');
+                    setInfoMsg('تم حفظ تقدمك في STARK ID بنجاح!');
                   }}
                   className="min-h-[42px] py-2 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs shadow-sm flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
                 >
@@ -586,7 +586,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   }`}
                 >
                   <UserPlus className="w-3.5 h-3.5" />
-                  <span>إنشاء ستارك ID</span>
+                  <span>إنشاء STARK ID</span>
                 </button>
               </div>
 
@@ -681,8 +681,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                     : isForgotPassword
                     ? 'إرسال رابط استعادة كلمة المرور'
                     : mode === 'signup'
-                    ? 'إنشاء ستارك ID الآن'
-                    : 'دخول إلى ستارك ID'}
+                    ? 'إنشاء STARK ID الآن'
+                    : 'دخول إلى STARK ID'}
                 </button>
               </form>
 
@@ -707,7 +707,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   onClick={onClose}
                   className="w-full py-1.5 text-[11px] font-bold text-amber-900 hover:underline cursor-pointer"
                 >
-                  المتابعة بدون ستارك ID الآن
+                  المتابعة بدون STARK ID الآن
                 </button>
               )}
             </div>

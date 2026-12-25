@@ -13,7 +13,15 @@ service cloud.firestore {
     }
 
     function isValidStarkId(id) {
+      return id is string && id.size() == 6 && id.matches('^[0-9]{6}$');
+    }
+
+    function isValidLegacyStarkId(id) {
       return id is string && id.size() == 4 && id.matches('^[0-9]{4}$');
+    }
+
+    function isValidAnyStarkId(id) {
+      return isValidStarkId(id) || isValidLegacyStarkId(id);
     }
 
     function incoming() {
@@ -205,14 +213,16 @@ service cloud.firestore {
           'cashAmount',
           'pet',
           'status',
+          'hiddenBySender',
+          'hiddenByRecipient',
           'createdAt',
           'claimedAt'
         ])
         && isValidId(data.senderUid)
         && isValidId(data.recipientUid)
         && data.senderUid != data.recipientUid
-        && isValidStarkId(data.senderStarkId)
-        && isValidStarkId(data.recipientStarkId)
+        && isValidAnyStarkId(data.senderStarkId)
+        && isValidAnyStarkId(data.recipientStarkId)
         && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 50
         && data.recipientName is string && data.recipientName.size() >= 1 && data.recipientName.size() <= 50
         && data.type in ['cash', 'pet']
@@ -222,8 +232,52 @@ service cloud.firestore {
           (data.type == 'pet' && data.cashAmount == 0 && isValidTransferPet(data.pet))
         )
         && data.status in ['pending', 'claimed']
+        && (!('hiddenBySender' in data) || data.hiddenBySender is bool)
+        && (!('hiddenByRecipient' in data) || data.hiddenByRecipient is bool)
         && data.createdAt is timestamp
         && (data.claimedAt == null || data.claimedAt is timestamp);
+    }
+
+    function isValidFriendRequest(data) {
+      return data is map
+        && data.keys().hasAll([
+          'senderUid',
+          'senderStarkId',
+          'senderName',
+          'senderLevel',
+          'recipientUid',
+          'recipientStarkId',
+          'recipientName',
+          'recipientLevel',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'senderUid',
+          'senderStarkId',
+          'senderName',
+          'senderLevel',
+          'recipientUid',
+          'recipientStarkId',
+          'recipientName',
+          'recipientLevel',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.senderUid)
+        && isValidId(data.recipientUid)
+        && data.senderUid != data.recipientUid
+        && isValidStarkId(data.senderStarkId)
+        && isValidStarkId(data.recipientStarkId)
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 50
+        && data.recipientName is string && data.recipientName.size() >= 1 && data.recipientName.size() <= 50
+        && data.senderLevel is number && data.senderLevel >= 1 && data.senderLevel <= 100000
+        && data.recipientLevel is number && data.recipientLevel >= 1 && data.recipientLevel <= 100000
+        && data.status in ['pending', 'accepted', 'rejected']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
     function isValidSiteConfig(cfg) {
@@ -247,9 +301,9 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Public 4-digit STARK ID directory (only displayName + starkId + uid for transfers; no list scraping)
+    // Public 6-digit STARK ID directory (only displayName + starkId + uid for transfers; no list scraping)
     match /starkDirectory/{starkId} {
-      allow get: if isSignedIn() && isValidStarkId(starkId);
+      allow get: if isSignedIn() && isValidAnyStarkId(starkId);
       allow list: if isAdmin();
 
       allow create: if isSignedIn()
@@ -260,7 +314,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time;
 
       allow update: if isSignedIn()
-        && isValidStarkId(starkId)
+        && isValidAnyStarkId(starkId)
         && isValidStarkDirectoryEntry(incoming(), starkId)
         && isOwner(existing().uid)
         && incoming().uid == existing().uid
@@ -270,6 +324,48 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'level', 'updatedAt']);
 
       allow delete: if false;
+    }
+
+    // Friend requests & saved friends list between two 6-digit STARK ID accounts
+    match /friendRequests/{requestId} {
+      allow get: if isSignedIn()
+        && isValidId(requestId)
+        && (isAdmin() || isOwner(existing().senderUid) || isOwner(existing().recipientUid));
+
+      allow list: if isAdmin()
+        || (isSignedIn() && (existing().senderUid == request.auth.uid || existing().recipientUid == request.auth.uid));
+
+      allow create: if isSignedIn()
+        && isValidId(requestId)
+        && isValidFriendRequest(incoming())
+        && isOwner(incoming().senderUid)
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/starkDirectory/$(incoming().recipientStarkId))
+        && get(/databases/$(database)/documents/starkDirectory/$(incoming().recipientStarkId)).data.uid == incoming().recipientUid;
+
+      allow update: if isSignedIn()
+        && isValidId(requestId)
+        && isValidFriendRequest(incoming())
+        && isOwner(existing().recipientUid)
+        && existing().status == 'pending'
+        && incoming().status in ['accepted', 'rejected']
+        && incoming().senderUid == existing().senderUid
+        && incoming().senderStarkId == existing().senderStarkId
+        && incoming().senderName == existing().senderName
+        && incoming().senderLevel == existing().senderLevel
+        && incoming().recipientUid == existing().recipientUid
+        && incoming().recipientStarkId == existing().recipientStarkId
+        && incoming().recipientName == existing().recipientName
+        && incoming().recipientLevel == existing().recipientLevel
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if isSignedIn()
+        && isValidId(requestId)
+        && (isAdmin() || isOwner(existing().senderUid) || isOwner(existing().recipientUid));
     }
 
     // Atomic friend transfers (Cash or Pet) addressed by 4-digit STARK ID
@@ -306,10 +402,6 @@ service cloud.firestore {
       allow update: if isSignedIn()
         && isValidId(transferId)
         && isValidTransfer(incoming())
-        && isOwner(existing().recipientUid)
-        && existing().status == 'pending'
-        && incoming().status == 'claimed'
-        && incoming().claimedAt == request.time
         && incoming().senderUid == existing().senderUid
         && incoming().senderStarkId == existing().senderStarkId
         && incoming().senderName == existing().senderName
@@ -320,10 +412,34 @@ service cloud.firestore {
         && incoming().cashAmount == existing().cashAmount
         && incoming().pet == existing().pet
         && incoming().createdAt == existing().createdAt
-        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'claimedAt'])
-        && getAfter(/databases/$(database)/documents/players/$(request.auth.uid)).data.updatedAt == request.time;
+        && (
+          (
+            isOwner(existing().recipientUid)
+            && existing().status == 'pending'
+            && incoming().status == 'claimed'
+            && incoming().claimedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'claimedAt'])
+            && getAfter(/databases/$(database)/documents/players/$(request.auth.uid)).data.updatedAt == request.time
+          ) ||
+          (
+            isOwner(existing().senderUid)
+            && existing().status == 'claimed'
+            && incoming().status == 'claimed'
+            && incoming().claimedAt == existing().claimedAt
+            && incoming().hiddenBySender == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['hiddenBySender'])
+          ) ||
+          (
+            isOwner(existing().recipientUid)
+            && existing().status == 'claimed'
+            && incoming().status == 'claimed'
+            && incoming().claimedAt == existing().claimedAt
+            && incoming().hiddenByRecipient == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['hiddenByRecipient'])
+          )
+        );
 
-      allow delete: if false;
+      allow delete: if isAdmin() && isValidId(transferId);
     }
 
     match /players/{uid} {
@@ -349,12 +465,20 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Action 1: Unbanned owner saves progress or claims their unique 4-digit STARK ID once
+          // Action 1: Unbanned owner saves progress or claims/upgrades their unique 6-digit STARK ID once
           (
             isOwner(uid)
             && (!('banned' in existing()) || existing().banned != true)
-            && (!('starkId' in existing()) || incoming().starkId == existing().starkId)
-            && (!('starkId' in incoming()) || ('starkId' in existing()) || getAfter(/databases/$(database)/documents/starkDirectory/$(incoming().starkId)).data.uid == uid)
+            && (
+              !('starkId' in existing())
+              || isValidLegacyStarkId(existing().starkId)
+              || incoming().starkId == existing().starkId
+            )
+            && (
+              !('starkId' in incoming())
+              || (('starkId' in existing()) && isValidStarkId(existing().starkId))
+              || getAfter(/databases/$(database)/documents/starkDirectory/$(incoming().starkId)).data.uid == uid
+            )
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'starkId',
               'displayName',
@@ -491,8 +615,8 @@ service cloud.firestore {
         && isValidId(data.uid)
         && data.uid == targetUid
         && data.starkId is string
-        && data.starkId.size() <= 4
-        && (data.starkId == '' || isValidStarkId(data.starkId))
+        && data.starkId.size() <= 6
+        && (data.starkId == '' || isValidAnyStarkId(data.starkId))
         && data.displayName is string
         && data.displayName.size() >= 1
         && data.displayName.size() <= 50

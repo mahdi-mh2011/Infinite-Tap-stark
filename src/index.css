@@ -323,3 +323,397 @@
   }
 }
 
+/* Roblox Pet Simulator 99-Style 60fps Egg Hatching Animations */
+@keyframes ps99HaloSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes ps99EggBreathBob {
+  0%, 100% { transform: translateY(0px) scale(1, 1); }
+  50% { transform: translateY(-10px) scale(0.975, 1.03); }
+}
+
+@keyframes ps99ShadowBreath {
+  0%, 100% { transform: translateX(-50%) scaleX(1) scaleY(1); opacity: 0.34; }
+  50% { transform: translateX(-50%) scaleX(0.84) scaleY(0.82); opacity: 0.2; }
+}
+
+@keyframes ps99WobbleTap1 {
+  0%   { transform: scale(1.12, 0.88) rotate(-7deg) translateY(5px); }
+  22%  { transform: scale(0.94, 1.08) rotate(6deg) translateY(-7px); }
+  46%  { transform: scale(1.04, 0.96) rotate(-4deg) translateY(2px); }
+  72%  { transform: scale(0.98, 1.02) rotate(2deg) translateY(-1px); }
+  100% { transform: scale(1, 1) rotate(0deg) translateY(0px); }
+}
+
+@keyframes ps99WobbleTap2 {
+  0%   { transform: scale(1.16, 0.83) rotate(-12deg) translateY(7px); }
+  16%  { transform: scale(0.9, 1.12) rotate(11deg) translateY(-11px); }
+  34%  { transform: scale(1.08, 0.92) rotate(-9deg) translateY(3px); }
+  52%  { transform: scale(0.94, 1.06) rotate(7deg) translateY(-5px); }
+  72%  { transform: scale(1.03, 0.97) rotate(-4deg); }
+  88%  { transform: scale(0.99, 1.01) rotate(2deg); }
+  100% { transform: scale(1, 1) rotate(0deg) translateY(0px); }
+}
+
+@keyframes ps99ExcitedTremble {
+  0%, 100% { transform: translate(0px, 0px) rotate(0deg); }
+  20% { transform: translate(-2.5px, -1px) rotate(-2.5deg); }
+  40% { transform: translate(2.5px, -2px) rotate(2.5deg); }
+  60% { transform: translate(-2px, 1px) rotate(-1.8deg); }
+  80% { transform: translate(2px, 0px) rotate(1.8deg); }
+}
+
+@keyframes ps99SplitTop {
+  0%   { opacity: 1; transform: translate3d(0px, 0px, 0) rotate(0deg) scale(1); }
+  35%  { opacity: 1; transform: translate3d(-18px, -108px, 0) rotate(-26deg) scale(1.04); }
+  100% { opacity: 0; transform: translate3d(-52px, -188px, 0) rotate(-64deg) scale(0.82); }
+}
+
+@keyframes ps99SplitBottom {
+  0%   { opacity: 1; transform: translate3d(0px, 0px, 0) rotate(0deg) scale(1); }
+  24%  { opacity: 1; transform: translate3d(6px, 14px, 0) rotate(7deg) scale(1.03, 0.95); }
+  100% { opacity: 0; transform: translate3d(18px, 152px, 0) rotate(22deg) scale(0.84); }
+}
+
+@keyframes ps99FlashGold {
+  0%   { opacity: 0.96; }
+  100% { opacity: 0; }
+}
+
+@keyframes ps99ConfettiBurst {
+  0% {
+    opacity: 1;
+    transform: translate3d(-50%, -50%, 0) scale(0.4) rotate(0deg);
+  }
+  28% {
+    opacity: 1;
+    transform: translate3d(calc(-50% + var(--cx, 80px) * 0.65), calc(-50% + var(--peak, -90px)), 0) scale(1.1) rotate(calc(var(--rot, 360deg) * 0.45));
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(calc(-50% + var(--cx, 80px)), calc(-50% + var(--cy, 175px)), 0) scale(0.85) rotate(var(--rot, 540deg));
+  }
+}
+
+@keyframes ps99StarTwinkle {
+  0% {
+    opacity: 0;
+    transform: translate3d(-50%, -50%, 0) scale(0.2) rotate(0deg);
+  }
+  28% {
+    opacity: 1;
+    transform: translate3d(calc(-50% + var(--sx, 70px) * 0.55), calc(-50% + var(--sy, -70px) * 0.55), 0) scale(1.25) rotate(60deg);
+  }
+  70% {
+    opacity: 1;
+    transform: translate3d(calc(-50% + var(--sx, 70px)), calc(-50% + var(--sy, -70px)), 0) scale(1) rotate(130deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(calc(-50% + var(--sx, 70px) * 1.15), calc(-50% + var(--sy, -70px) * 1.15), 0) scale(0.1) rotate(180deg);
+  }
+}
+
+@keyframes ps99SparkBurst {
+  0% {
+    opacity: 1;
+    transform: translate3d(-50%, -50%, 0) scale(0.5);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(calc(-50% + var(--kx, 48px)), calc(-50% + var(--ky, -48px)), 0) scale(1.15);
+  }
+}
+
+@keyframes ps99PetPopReveal {
+  0%   { opacity: 0; transform: translateY(20px) scale(0.2); }
+  58%  { opacity: 1; transform: translateY(-10px) scale(1.18); }
+  80%  { opacity: 1; transform: translateY(2px) scale(0.96); }
+  100% { opacity: 1; transform: translateY(0px) scale(1); }
+}
+
+@keyframes ps99PetCheerfulBounce {
+  0%, 100% { transform: translateY(0px) scale(1, 1); }
+  45% { transform: translateY(-10px) scale(0.97, 1.04); }
+  62% { transform: translateY(0px) scale(1.04, 0.96); }
+}
+
+@keyframes ps99LightLeakPulse {
+  0%, 100% { opacity: 0.72; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.08); }
+}
+
+@keyframes ps99StageShake {
+  0%   { transform: translate3d(0, 0, 0); }
+  20%  { transform: translate3d(-5px, 2px, 0); }
+  40%  { transform: translate3d(5px, -3px, 0); }
+  60%  { transform: translate3d(-4px, -1px, 0); }
+  80%  { transform: translate3d(3px, 2px, 0); }
+  100% { transform: translate3d(0, 0, 0); }
+}
+
+@keyframes ps99StageShakeStrong {
+  0%   { transform: translate3d(0, 0, 0); }
+  16%  { transform: translate3d(-8px, 4px, 0); }
+  32%  { transform: translate3d(8px, -4px, 0); }
+  48%  { transform: translate3d(-6px, -2px, 0); }
+  64%  { transform: translate3d(6px, 3px, 0); }
+  82%  { transform: translate3d(-3px, 1px, 0); }
+  100% { transform: translate3d(0, 0, 0); }
+}
+
+@keyframes ps99CardEnter {
+  0%   { opacity: 0; transform: translateY(14px) scale(0.94); }
+  100% { opacity: 1; transform: translateY(0px) scale(1); }
+}
+
+.animate-ps99-halo {
+  animation: ps99HaloSpin 18s linear infinite;
+}
+
+.animate-ps99-breath {
+  animation: ps99EggBreathBob 2.3s ease-in-out infinite;
+}
+
+.animate-ps99-shadow-breath {
+  animation: ps99ShadowBreath 2.3s ease-in-out infinite;
+}
+
+.animate-ps99-wobble-1 {
+  animation: ps99WobbleTap1 0.44s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-ps99-wobble-2 {
+  animation: ps99WobbleTap2 0.56s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-ps99-tremble {
+  animation: ps99ExcitedTremble 0.42s ease-in-out infinite;
+}
+
+.animate-ps99-split-top {
+  animation: ps99SplitTop 0.72s cubic-bezier(0.2, 0.7, 0.35, 1) forwards;
+}
+
+.animate-ps99-split-bottom {
+  animation: ps99SplitBottom 0.72s cubic-bezier(0.45, 0.05, 0.85, 0.65) forwards;
+}
+
+.animate-ps99-flash {
+  animation: ps99FlashGold 0.14s ease-out forwards;
+}
+
+.animate-ps99-confetti {
+  animation: ps99ConfettiBurst var(--dur, 1.05s) cubic-bezier(0.18, 0.65, 0.32, 1) var(--delay, 0s) forwards;
+}
+
+.animate-ps99-star {
+  animation: ps99StarTwinkle var(--dur, 0.88s) ease-out var(--delay, 0s) forwards;
+}
+
+.animate-ps99-spark {
+  animation: ps99SparkBurst 0.42s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-ps99-pet-pop {
+  animation: ps99PetPopReveal 0.62s cubic-bezier(0.2, 1.1, 0.3, 1) forwards;
+}
+
+.animate-ps99-pet-bounce {
+  animation: ps99PetCheerfulBounce 1.75s ease-in-out infinite;
+}
+
+.animate-ps99-light-leak {
+  animation: ps99LightLeakPulse 0.9s ease-in-out infinite;
+}
+
+.animate-ps99-shake-1 {
+  animation: ps99StageShake 0.28s ease-out;
+}
+
+.animate-ps99-shake-2 {
+  animation: ps99StageShakeStrong 0.38s ease-out;
+}
+
+.animate-ps99-card-enter {
+  animation: ps99CardEnter 0.38s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-ps99-halo,
+  .animate-ps99-breath,
+  .animate-ps99-shadow-breath,
+  .animate-ps99-tremble,
+  .animate-ps99-pet-bounce,
+  .animate-ps99-light-leak {
+    animation: none;
+  }
+}
+
+/* === STARK VAULT Cinematic 60fps Reveal Sequence === */
+@keyframes starkVaultVibrate {
+  0%   { transform: translate3d(0px, 0px, 0) scale(1); }
+  12%  { transform: translate3d(-3px, 1.5px, 0) scale(1.01); }
+  25%  { transform: translate3d(3px, -2px, 0) scale(1.02); }
+  37%  { transform: translate3d(-4px, -1px, 0) scale(1.025); }
+  50%  { transform: translate3d(4px, 2px, 0) scale(1.03); }
+  62%  { transform: translate3d(-5px, 1px, 0) scale(1.04); }
+  75%  { transform: translate3d(5px, -2px, 0) scale(1.045); }
+  87%  { transform: translate3d(-4px, 2px, 0) scale(1.05); }
+  100% { transform: translate3d(0px, 0px, 0) scale(1.055); }
+}
+
+@keyframes starkVaultCoreCharge {
+  0%   { transform: scale(1); filter: brightness(1) drop-shadow(0 0 12px var(--vault-accent, #38bdf8)); }
+  100% { transform: scale(1.22); filter: brightness(1.85) drop-shadow(0 0 38px var(--vault-accent, #38bdf8)); }
+}
+
+@keyframes starkVaultLidLift {
+  0%   { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+  45%  { opacity: 0.9; transform: translate3d(0, -64px, 0) scale(1.05); }
+  100% { opacity: 0; transform: translate3d(0, -118px, 0) scale(1.1); }
+}
+
+@keyframes starkVaultMicroShake {
+  0%   { transform: translate3d(0, 0, 0); }
+  14%  { transform: translate3d(-7px, 3px, 0); }
+  28%  { transform: translate3d(7px, -4px, 0); }
+  42%  { transform: translate3d(-6px, -2px, 0); }
+  58%  { transform: translate3d(5px, 3px, 0); }
+  74%  { transform: translate3d(-3px, -1px, 0); }
+  88%  { transform: translate3d(2px, 1px, 0); }
+  100% { transform: translate3d(0, 0, 0); }
+}
+
+@keyframes starkVaultPillarShoot {
+  0%   { opacity: 0; transform: scaleY(0.05) scaleX(0.45); }
+  38%  { opacity: 0.95; transform: scaleY(1.02) scaleX(1.12); }
+  100% { opacity: 0.82; transform: scaleY(1) scaleX(1); }
+}
+
+@keyframes starkVaultMistRise {
+  0%   { opacity: 0; transform: translate3d(-50%, 16px, 0) scale(0.7); }
+  35%  { opacity: 0.65; transform: translate3d(-50%, -22px, 0) scale(1.05); }
+  100% { opacity: 0; transform: translate3d(-50%, -115px, 0) scale(1.5); }
+}
+
+@keyframes starkVaultEmberSpray {
+  0% {
+    opacity: 0;
+    transform: translate3d(-50%, -50%, 0) scale(0.5);
+  }
+  16% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(calc(-50% + var(--ex, 90px)), calc(-50% + var(--ey, -150px)), 0) scale(0.15);
+  }
+}
+
+@keyframes starkVaultRingSpin {
+  from { transform: rotate(0deg); }
+  to   { transform: rotate(360deg); }
+}
+
+@keyframes starkVaultRingEnter {
+  0%   { opacity: 0; transform: scale(0.35); }
+  65%  { opacity: 1; transform: scale(1.06); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes starkVaultPetPop {
+  0%   { opacity: 0; transform: translate3d(0, 56px, 0) scale(0.3); }
+  62%  { opacity: 1; transform: translate3d(0, -10px, 0) scale(1.06); }
+  100% { opacity: 1; transform: translate3d(0, 0px, 0) scale(1); }
+}
+
+@keyframes starkVaultPetHover {
+  0%, 100% { transform: translate3d(0, 0px, 0); }
+  50%      { transform: translate3d(0, -9px, 0); }
+}
+
+@keyframes starkVaultCoreIdle {
+  0%, 100% { transform: scale(1); opacity: 0.9; }
+  50%      { transform: scale(1.08); opacity: 1; }
+}
+
+@keyframes starkVaultBlackoutPulse {
+  0%   { opacity: 0; }
+  18%  { opacity: 0.96; }
+  82%  { opacity: 0.96; }
+  100% { opacity: 0; }
+}
+
+@keyframes starkVaultResultEnter {
+  0%   { opacity: 0; transform: translate3d(0, 16px, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0px, 0); }
+}
+
+.animate-vault-vibrate {
+  animation: starkVaultVibrate 0.8s linear forwards;
+}
+
+.animate-vault-core-charge {
+  animation: starkVaultCoreCharge 0.8s ease-in forwards;
+}
+
+.animate-vault-core-idle {
+  animation: starkVaultCoreIdle 2.2s ease-in-out infinite;
+}
+
+.animate-vault-lid-lift {
+  animation: starkVaultLidLift 0.58s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-vault-shake {
+  animation: starkVaultMicroShake 0.35s ease-out;
+}
+
+.animate-vault-pillar {
+  transform-origin: bottom center;
+  animation: starkVaultPillarShoot 0.48s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-vault-mist {
+  animation: starkVaultMistRise var(--mdur, 2.2s) ease-out var(--mdelay, 0s) infinite;
+}
+
+.animate-vault-ember {
+  animation: starkVaultEmberSpray var(--edur, 1.15s) cubic-bezier(0.16, 0.72, 0.32, 1) var(--edelay, 0s) forwards;
+}
+
+.animate-vault-ring-spin {
+  animation: starkVaultRingSpin 14s linear infinite;
+}
+
+.animate-vault-ring-enter {
+  animation: starkVaultRingEnter 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-vault-pet-pop {
+  animation: starkVaultPetPop 0.58s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-vault-pet-hover {
+  animation: starkVaultPetHover 2.6s ease-in-out infinite;
+}
+
+.animate-vault-blackout {
+  animation: starkVaultBlackoutPulse 0.4s ease-in-out forwards;
+}
+
+.animate-vault-result-enter {
+  animation: starkVaultResultEnter 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-vault-core-idle,
+  .animate-vault-mist,
+  .animate-vault-ring-spin,
+  .animate-vault-pet-hover {
+    animation: none;
+  }
+}

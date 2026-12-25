@@ -104,26 +104,26 @@ export const FriendsTab: React.FC<FriendsTabProps> = ({
   };
 
   const runLookup = async (rawCode: string) => {
-    const clean = rawCode.replace(/\D/g, '').slice(0, 4);
+    const clean = rawCode.replace(/\D/g, '').slice(0, 6);
     setLookupError(null);
     setActionError(null);
     setActionSuccess(null);
 
     if (!isSignedIn) {
-      setLookupError('سجّل الدخول بـ ستارك ID أولاً للبحث عن أصدقائك.');
+      setLookupError('سجّل الدخول بـ STARK ID أولاً للبحث عن أصدقائك.');
       setFoundFriend(null);
       return;
     }
 
     if (!isValidStarkId(clean)) {
       setFoundFriend(null);
-      setLookupError('أدخل رقم ستارك ID مكون من 4 أرقام.');
+      setLookupError('أدخل رقم STARK ID مكون من 6 أرقام.');
       return;
     }
 
     if (myStarkId && clean === myStarkId) {
       setFoundFriend(null);
-      setLookupError('هذا هو رقم ستارك ID الخاص بك! أدخل ID صديقك.');
+      setLookupError('هذا هو رقم STARK ID الخاص بك! أدخل ID صديقك.');
       return;
     }
 
@@ -132,7 +132,7 @@ export const FriendsTab: React.FC<FriendsTabProps> = ({
       const profile = await lookupFriendByStarkId(clean);
       if (!profile) {
         setFoundFriend(null);
-        setLookupError(`لم يتم العثور على ستارك ID بالمعرف #${clean}`);
+        setLookupError(`لم يتم العثور على STARK ID بالمعرف #${clean}`);
       } else {
         setFoundFriend(profile);
         soundManager.playClick(soundEnabled);
@@ -146,11 +146,11 @@ export const FriendsTab: React.FC<FriendsTabProps> = ({
   };
 
   const handleIdInputChange = (value: string) => {
-    const digits = value.replace(/\D/g, '').slice(0, 4);
+    const digits = value.replace(/\D/g, '').slice(0, 6);
     setSearchId(digits);
     setActionError(null);
     setActionSuccess(null);
-    if (digits.length < 4) {
+    if (digits.length < 6) {
       setFoundFriend(null);
       setLookupError(null);
     } else if (isSignedIn) {
@@ -247,9 +247,9 @@ export const FriendsTab: React.FC<FriendsTabProps> = ({
             <UserPlus className="w-6 h-6" />
           </div>
           <div>
-            <h2 className="text-sm font-black text-slate-900">أنشئ ستارك ID الخاص بك</h2>
+            <h2 className="text-sm font-black text-slate-900">أنشئ STARK ID الخاص بك</h2>
             <p className="text-[11px] font-bold text-slate-600 mt-1 leading-relaxed">
-              للحصول على رقم ستارك ID مكون من 4 أرقام وإرسال الفلوس والـ Pets لأصدقائك، سجّل الدخول أو أنشئ ستارك ID الآن.
+              للحصول على رقم STARK ID مكون من 6 أرقام وإرسال الفلوس والـ Pets لأصدقائك، سجّل الدخول أو أنشئ STARK ID الآن.
             </p>
           </div>
           <button
@@ -257,7 +257,7 @@ export const FriendsTab: React.FC<FriendsTabProps> = ({
             onClick={onOpenAccount}
             className="w-full py-2.5 rounded-2xl bg-gradient-to-r from-amber-500 to-yellow-400 hover:from-amber-400 text-slate-950 font-black text-xs shadow-sm cursor-pointer active:scale-95"
           >
-            فتح ستارك ID الآن
+            فتح STARK ID الآن
           </button>
         </div>
       ) : (
@@ -265,12 +265,12 @@ export const FriendsTab: React.FC<FriendsTabProps> = ({
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
               <span className="text-[10px] font-black text-amber-300 block">
-                ستارك ID · {myName}
+                STARK ID · {myName}
               </span>
               <div className="flex items-center gap-2 mt-0.5">
                 <span className="text-xs font-bold text-slate-300">الـ ID الخاص بك:</span>
-                <span className="text-xl font-mono font-black tracking-[0.2em] text-amber-300 tabular-nums" dir="ltr">
-                  {myStarkId ? `#${myStarkId}` : '....'}
+                <span className="text-xl font-mono font-black tracking-[0.18em] text-amber-300 tabular-nums" dir="ltr">
+                  {myStarkId ? `#${myStarkId}` : '......'}
                 </span>
               </div>
             </div>
@@ -297,15 +297,15 @@ export const FriendsTab: React.FC<FriendsTabProps> = ({
         </div>
       )}
 
-      {/* Search Friend by 4-Digit STARK ID */}
+      {/* Search Friend by 6-Digit STARK ID */}
       <div className="bg-white border-2 border-amber-300 rounded-3xl p-3.5 shadow-sm space-y-3">
         <div>
           <h3 className="text-xs font-black text-slate-900 flex items-center gap-1.5">
             <Search className="w-4 h-4 text-sky-600" />
-            <span>البحث عن صديق عبر ستارك ID</span>
+            <span>البحث عن صديق عبر STARK ID</span>
           </h3>
           <p className="text-[10px] font-bold text-slate-500 mt-0.5">
-            اكتب الـ ID المكون من 4 أرقام لعرض اسم الصديق ومعرّفه فقط
+            اكتب الـ ID المكون من 6 أرقام لعرض اسم الصديق ومعرّفه فقط
           </p>
         </div>
 
@@ -320,15 +320,15 @@ export const FriendsTab: React.FC<FriendsTabProps> = ({
             type="text"
             dir="ltr"
             inputMode="numeric"
-            maxLength={4}
+            maxLength={6}
             value={searchId}
             onChange={(e) => handleIdInputChange(e.target.value)}
-            placeholder="1234"
-            className="flex-1 min-w-0 bg-amber-50 border-2 border-amber-300 focus:border-sky-500 rounded-2xl px-3 py-2.5 text-center text-base font-mono font-black tracking-[0.35em] text-slate-900 outline-none tabular-nums"
+            placeholder="123456"
+            className="flex-1 min-w-0 bg-amber-50 border-2 border-amber-300 focus:border-sky-500 rounded-2xl px-3 py-2.5 text-center text-base font-mono font-black tracking-[0.25em] text-slate-900 outline-none tabular-nums"
           />
           <button
             type="submit"
-            disabled={lookupLoading || searchId.length !== 4}
+            disabled={lookupLoading || searchId.length !== 6}
             className="min-h-[44px] px-4 rounded-2xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50 active:scale-95 shrink-0"
           >
             {lookupLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
@@ -351,7 +351,7 @@ export const FriendsTab: React.FC<FriendsTabProps> = ({
                 <UserCheck className="w-5 h-5" />
               </div>
               <div className="min-w-0">
-                <div className="text-[10px] font-bold text-sky-700">ستارك ID</div>
+                <div className="text-[10px] font-bold text-sky-700">STARK ID</div>
                 <div className="text-sm font-black text-slate-900 truncate">
                   {foundFriend.displayName}
                 </div>

@@ -30,9 +30,16 @@ import { AdminPortalPage } from './components/AdminPortalPage';
 import { MagicAiSupportModal } from './components/MagicAiSupportModal';
 import { LuckyWheelModal } from './components/LuckyWheelModal';
 import { SnowfallOverlay } from './components/SnowfallOverlay';
+import { SidebarNav } from './components/SidebarNav';
+import { UnsupportedDeviceScreen } from './components/UnsupportedDeviceScreen';
 import { soundManager } from './utils/audio';
 import { getLevelInfo, MAX_PET_SLOTS, getUnlockedPetSlots } from './utils/level';
 import { CHRISTMAS_EVENT_END_MS, isChristmasEventActive } from './utils/events';
+import {
+  DEVICE_EDITION_SPECS,
+  detectHardwareEdition,
+  detectUnsupportedDevice,
+} from './utils/deviceEdition';
 import { getAutoTapSubscriptionInfo, AUTO_TAP_CLICKS_PER_SECOND } from './utils/subscription';
 import {
   WHEEL_COOLDOWN_MS,
@@ -44,20 +51,28 @@ import {
 import { auth } from './firebase';
 import {
   DEFAULT_MAINTENANCE_MESSAGE,
+  FriendRequestRecord,
   FriendTransferRecord,
   SiteConfigState,
   StarkPublicProfile,
   adminSetAutoTapByUid,
   claimIncomingTransfer,
+  clearClaimedTransfersFromHistory,
   createCloudPlayer,
   ensurePlayerStarkId,
+  hideTransferFromHistory,
   isAdminUser,
   isValidStarkId,
   loadCloudPlayer,
+  removeFriendOrRequest,
   removeLeaderboardEntry,
+  respondToFriendRequest,
+  sendFriendRequest,
   sendTransferToFriend,
+  subscribeIncomingFriendRequests,
   subscribeIncomingTransfers,
   subscribeMyCloudPlayer,
+  subscribeSentFriendRequests,
   subscribeSentTransfers,
   subscribeSiteConfig,
   updateCloudPlayer,
@@ -235,6 +250,8 @@ export default function App() {
   const [justCreatedStarkAccount, setJustCreatedStarkAccount] = useState(false);
   const [incomingTransfers, setIncomingTransfers] = useState<FriendTransferRecord[]>([]);
   const [sentTransfers, setSentTransfers] = useState<FriendTransferRecord[]>([]);
+  const [incomingFriendRequests, setIncomingFriendRequests] = useState<FriendRequestRecord[]>([]);
+  const [sentFriendRequests, setSentFriendRequests] = useState<FriendRequestRecord[]>([]);
   const [transferBanner, setTransferBanner] = useState<string | null>(null);
 
   const hasCloudDocRef = useRef(false);
@@ -261,6 +278,20 @@ export default function App() {
   // Load game state directly from localStorage immediately so UI is instant
   const [gameState, setGameState] = useState<PlayerStats>(loadInitialState);
   const [christmasActive, setChristmasActive] = useState<boolean>(() => isChristmasEventActive());
+  const [viewportWidth, setViewportWidth] = useState<number>(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 420
+  );
+  const [unsupportedDevice] = useState(() => detectUnsupportedDevice());
+  const activeDeviceEdition = detectHardwareEdition(viewportWidth);
+  const activeEditionSpec = DEVICE_EDITION_SPECS[activeDeviceEdition];
+  const useDesktopSidebar = activeEditionSpec.useSidebar && viewportWidth >= 900;
+
+  useEffect(() => {
+    const onResize = () => setViewportWidth(window.innerWidth);
+    window.addEventListener('resize', onResize, { passive: true });
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
   const latestStateRef = useRef<PlayerStats>(gameState);
   useEffect(() => {
     latestStateRef.current = gameState;
@@ -315,7 +346,7 @@ export default function App() {
     }
   }, []);
 
-  // Ensure a 4-digit STARK ID is assigned and synced to starkDirectory
+  // Ensure a 6-digit STARK ID is assigned and synced to starkDirectory
   const syncMyStarkId = useCallback(
     async (user: FirebaseUser, existingRawId?: unknown, pointsEarnedOverride?: number) => {
       const cleanExisting = typeof existingRawId === 'string' ? existingRawId.trim() : '';
@@ -399,7 +430,7 @@ export default function App() {
         } catch {
           // Ignore storage errors
         }
-        // Brand-new STARK Account: create cloud doc, assign 4-digit STARK ID, and surface it right away
+        // Brand-new STARK Account: create cloud doc, assign 6-digit STARK ID, and surface it right away
         await flushCloudSave(user, latestStateRef.current);
         await syncMyStarkId(user);
         setJustCreatedStarkAccount(true);
@@ -456,6 +487,8 @@ export default function App() {
         setJustCreatedStarkAccount(false);
         setIncomingTransfers([]);
         setSentTransfers([]);
+        setIncomingFriendRequests([]);
+        setSentFriendRequests([]);
         claimedTransferIdsRef.current.clear();
         locallyCreditedTransferIdsRef.current.clear();
       }
@@ -583,7 +616,7 @@ export default function App() {
     [currentUser, flushCloudSave, gameState.banned, showTransferNotification]
   );
 
-  // Subscribe to real-time friend transfers (incoming + sent) & auto-claim pending gifts
+  // Subscribe to real-time friend transfers & friend requests
   useEffect(() => {
     if (isAdminRoute || !authReady || !currentUser || !cloudHydrated) return;
     const unsubIn = subscribeIncomingTransfers(currentUser.uid, (list) => {
@@ -592,9 +625,17 @@ export default function App() {
     const unsubOut = subscribeSentTransfers(currentUser.uid, (list) => {
       setSentTransfers(list);
     });
+    const unsubReqIn = subscribeIncomingFriendRequests(currentUser.uid, (list) => {
+      setIncomingFriendRequests(list);
+    });
+    const unsubReqOut = subscribeSentFriendRequests(currentUser.uid, (list) => {
+      setSentFriendRequests(list);
+    });
     return () => {
       unsubIn();
       unsubOut();
+      unsubReqIn();
+      unsubReqOut();
     };
   }, [authReady, currentUser, cloudHydrated, isAdminRoute]);
 
@@ -902,6 +943,9 @@ export default function App() {
       setFloatingTexts(prev => prev.filter(item => item.id !== newId));
     }, 750);
   };
+
+  const handleTapRef = useRef(handleTap);
+  handleTapRef.current = handleTap;
 
   // Exchange Points to Cash (100 points = $1, safe integer math)
   const handleExchange = (pointsToExchange: number) => {
@@ -1247,7 +1291,7 @@ export default function App() {
     window.location.reload();
   }, [flushCloudSave]);
 
-  // Refresh user profile / emailVerified flag (and ensure cloud doc & 4-digit STARK ID stay synced)
+  // Refresh user profile / emailVerified flag (and ensure cloud doc & 6-digit STARK ID stay synced)
   const handleRefreshVerified = async () => {
     if (!auth.currentUser) return;
     await auth.currentUser.reload();
@@ -1258,11 +1302,11 @@ export default function App() {
     setJustCreatedStarkAccount(true);
   };
 
-  // Send Cash to a Friend by 4-digit STARK ID
+  // Send Cash to a Friend by 6-digit STARK ID
   const handleSendCashToFriend = useCallback(
     async (friend: StarkPublicProfile, amount: number) => {
       if (!currentUser || !starkId) {
-        throw new Error('يرجى تسجيل الدخول بـ ستارك ID أولاً.');
+        throw new Error('يرجى تسجيل الدخول بـ STARK ID أولاً.');
       }
       await flushCloudSave(currentUser, latestStateRef.current);
       const senderName =
@@ -1285,11 +1329,11 @@ export default function App() {
     [currentUser, flushCloudSave, starkId]
   );
 
-  // Send a Pet to a Friend by 4-digit STARK ID
+  // Send a Pet to a Friend by 6-digit STARK ID
   const handleSendPetToFriend = useCallback(
     async (friend: StarkPublicProfile, petInstanceId: string) => {
       if (!currentUser || !starkId) {
-        throw new Error('يرجى تسجيل الدخول بـ ستارك ID أولاً.');
+        throw new Error('يرجى تسجيل الدخول بـ STARK ID أولاً.');
       }
       await flushCloudSave(currentUser, latestStateRef.current);
       const senderName =
@@ -1313,6 +1357,52 @@ export default function App() {
     },
     [currentUser, flushCloudSave, starkId]
   );
+
+  // Friend Requests & Transfer History Management
+  const handleSendFriendRequest = useCallback(
+    async (friend: StarkPublicProfile) => {
+      if (!currentUser || !starkId) {
+        throw new Error('يرجى تسجيل الدخول بـ STARK ID أولاً.');
+      }
+      const senderName =
+        currentUser.displayName || currentUser.email?.split('@')[0] || 'لاعب STARK';
+      const senderLevel = getLevelInfo(latestStateRef.current.totalPointsEarned).level;
+      await sendFriendRequest({
+        senderUid: currentUser.uid,
+        senderStarkId: starkId,
+        senderName,
+        senderLevel,
+        recipient: friend,
+      });
+    },
+    [currentUser, starkId]
+  );
+
+  const handleRespondFriendRequest = useCallback(
+    async (requestId: string, status: 'accepted' | 'rejected') => {
+      await respondToFriendRequest(requestId, status);
+    },
+    []
+  );
+
+  const handleRemoveFriend = useCallback(async (requestId: string) => {
+    await removeFriendOrRequest(requestId);
+  }, []);
+
+  const handleHideTransfer = useCallback(
+    async (transferId: string, direction: 'in' | 'out') => {
+      await hideTransferFromHistory(transferId, direction);
+    },
+    []
+  );
+
+  const handleClearClaimedHistory = useCallback(async () => {
+    const items = [
+      ...incomingTransfers.map((t) => ({ id: t.id, direction: 'in' as const, status: t.status })),
+      ...sentTransfers.map((t) => ({ id: t.id, direction: 'out' as const, status: t.status })),
+    ];
+    await clearClaimedTransfersFromHistory(items);
+  }, [incomingTransfers, sentTransfers]);
 
   // Import Save
   const handleImportSave = (code: string): boolean => {
@@ -1450,6 +1540,11 @@ export default function App() {
     );
   }
 
+  // Strictly exclude Smart TVs & Game Consoles
+  if (unsupportedDevice.blocked) {
+    return <UnsupportedDeviceScreen check={unsupportedDevice} />;
+  }
+
   return (
     <div
       className={`h-[100dvh] text-slate-900 font-sans antialiased flex flex-col items-center overflow-hidden selection:bg-amber-400 selection:text-black ${
@@ -1461,12 +1556,28 @@ export default function App() {
       {christmasActive && !gameState.settings.highPerformanceMode && <SnowfallOverlay />}
 
       <div
-        className={`relative w-full max-w-[420px] h-[100dvh] flex flex-col sm:shadow-2xl overflow-hidden ${
+        className={`relative w-full ${activeEditionSpec.maxWidthClass} h-[100dvh] flex ${
+          useDesktopSidebar ? 'flex-row' : 'flex-col'
+        } sm:shadow-2xl overflow-hidden transition-[max-width] duration-200 ${
           christmasActive
             ? 'bg-gradient-to-b from-rose-50 via-amber-50 to-emerald-50 sm:border-x-4 sm:border-red-400/70'
             : 'bg-[#FEF3C7] sm:border-x-4 sm:border-amber-300/60'
         }`}
       >
+        {useDesktopSidebar && (
+          <SidebarNav
+            activeTab={activeTab}
+            onChangeTab={setActiveTab}
+            pendingGiftsCount={
+              incomingTransfers.filter((t) => t.status === 'pending').length +
+              incomingFriendRequests.filter((r) => r.status === 'pending').length
+            }
+            christmasActive={christmasActive}
+            editionId={activeDeviceEdition}
+          />
+        )}
+
+        <div className="flex-1 min-w-0 h-full flex flex-col overflow-hidden">
         {/* Top Header */}
         <Header
           points={gameState.points}
@@ -1476,6 +1587,7 @@ export default function App() {
           wheelCooldownRemainingMs={wheelCooldownRemainingMs}
           wheelBoostMultiplier={activeWheelBoostMultiplier}
           christmasActive={christmasActive}
+          maxWidthClass={activeEditionSpec.headerMaxWidthClass}
           onOpenWheel={() => setIsWheelOpen(true)}
           onOpenSettings={() => setIsSettingsOpen(true)}
           onNavigateToExchange={() => setActiveTab('exchange')}
@@ -1499,44 +1611,33 @@ export default function App() {
         )}
 
         {/* Main Tab Content (Real Scroll Container) */}
-        <main className="flex-1 min-h-0 w-full px-2.5 py-2 flex flex-col mobile-scroll">
-        {(activeTab === 'shop' || activeTab === 'sell' || activeTab === 'exchange') && (
-          <div className="grid grid-cols-3 gap-1 bg-amber-100 border-2 border-amber-300 p-1 rounded-2xl mb-2.5 shrink-0">
+        <main className="flex-1 min-h-0 w-full px-3 sm:px-4 lg:px-6 py-2.5 sm:py-3 flex flex-col mobile-scroll">
+        <div className="w-full max-w-[960px] mx-auto flex-1 flex flex-col min-h-full">
+        {(activeTab === 'shop' || activeTab === 'sell') && (
+          <div className="grid grid-cols-2 gap-1.5 bg-amber-100 border-2 border-amber-300 p-1.5 rounded-2xl mb-3 shrink-0">
             <button
               type="button"
               onClick={() => setActiveTab('shop')}
-              className={`min-h-[40px] py-1.5 px-2 rounded-xl text-[11px] font-black transition cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap ${
+              className={`min-h-[44px] py-2 px-3 rounded-xl text-xs font-black transition cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap ${
                 activeTab === 'shop'
                   ? 'bg-amber-500 text-slate-950 shadow-sm'
                   : 'text-amber-950 hover:bg-amber-200/60'
               }`}
             >
-              <Egg className="w-3.5 h-3.5 shrink-0" />
+              <Egg className="w-4 h-4 shrink-0" />
               <span>البيض</span>
             </button>
             <button
               type="button"
               onClick={() => setActiveTab('sell')}
-              className={`min-h-[40px] py-1.5 px-2 rounded-xl text-[11px] font-black transition cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap ${
+              className={`min-h-[44px] py-2 px-3 rounded-xl text-xs font-black transition cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap ${
                 activeTab === 'sell'
                   ? 'bg-emerald-600 text-white shadow-sm'
                   : 'text-amber-950 hover:bg-amber-200/60'
               }`}
             >
-              <Tag className="w-3.5 h-3.5 shrink-0" />
+              <Tag className="w-4 h-4 shrink-0" />
               <span>بيع البتات</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('exchange')}
-              className={`min-h-[40px] py-1.5 px-2 rounded-xl text-[11px] font-black transition cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap ${
-                activeTab === 'exchange'
-                  ? 'bg-sky-600 text-white shadow-sm'
-                  : 'text-amber-950 hover:bg-amber-200/60'
-              }`}
-            >
-              <Coins className="w-3.5 h-3.5 shrink-0" />
-              <span>تحويل $</span>
             </button>
           </div>
         )}
@@ -1558,7 +1659,11 @@ export default function App() {
             wheelBoostMultiplier={activeWheelBoostMultiplier}
             wheelBoostRemainingMs={wheelBoostRemainingMs}
             christmasActive={christmasActive}
+            tapButtonSizeClass={activeEditionSpec.tapButtonSizeClass}
+            outerRingSizeClass={activeEditionSpec.outerRingSizeClass}
+            innerRingSizeClass={activeEditionSpec.innerRingSizeClass}
             onToggleAutoTap={() => setAutoTapRunning((v) => !v)}
+            onNavigateToExchange={() => setActiveTab('exchange')}
             onTap={handleTap}
             floatingTexts={floatingTexts}
           />
@@ -1568,6 +1673,7 @@ export default function App() {
           <ExchangeTab
             points={gameState.points}
             cash={gameState.cash}
+            totalExchanged={gameState.stats.totalExchanged}
             soundEnabled={gameState.settings.soundEnabled}
             onExchange={handleExchange}
             onBackToHome={() => setActiveTab('home')}
@@ -1636,15 +1742,22 @@ export default function App() {
             onActivateFreeAutoTap={handleOwnerFreeAutoTap}
           />
         )}
+        </div>
       </main>
 
-      {/* Bottom Navigation */}
-      <Navbar
-        activeTab={activeTab}
-        onChangeTab={setActiveTab}
-        pendingGiftsCount={incomingTransfers.filter((t) => t.status === 'pending').length}
-        christmasActive={christmasActive}
-      />
+      {/* Bottom Navigation (Phone, Foldable, iPad/Tablet, or narrow windows) */}
+      {!useDesktopSidebar && (
+        <Navbar
+          activeTab={activeTab}
+          onChangeTab={setActiveTab}
+          pendingGiftsCount={
+            incomingTransfers.filter((t) => t.status === 'pending').length +
+            incomingFriendRequests.filter((r) => r.status === 'pending').length
+          }
+          christmasActive={christmasActive}
+        />
+      )}
+        </div>
 
       {/* Settings Modal with Changelog & STARK Credit */}
       <SettingsModal
@@ -1667,14 +1780,22 @@ export default function App() {
         equippedPetIds={gameState.equippedPetIds}
         incomingTransfers={incomingTransfers}
         sentTransfers={sentTransfers}
+        incomingFriendRequests={incomingFriendRequests}
+        sentFriendRequests={sentFriendRequests}
         onSendCash={handleSendCashToFriend}
         onSendPet={handleSendPetToFriend}
         onManualClaimTransfer={handleClaimIncomingTransfer}
+        onSendFriendRequest={handleSendFriendRequest}
+        onRespondFriendRequest={handleRespondFriendRequest}
+        onRemoveFriend={handleRemoveFriend}
+        onHideTransfer={handleHideTransfer}
+        onClearClaimedHistory={handleClearClaimedHistory}
         syncStatus={syncStatus}
         lastSavedText={lastSavedText}
         autoTapRunning={autoTapRunning}
         isOwnerAccount={isAdminUser(currentUser)}
         christmasActive={christmasActive}
+        activeDeviceEdition={activeDeviceEdition}
         onOpenAccount={() => setIsAccountOpen(true)}
         onGoToStore={() => setActiveTab('store')}
         onRefreshGame={handleRefreshGame}

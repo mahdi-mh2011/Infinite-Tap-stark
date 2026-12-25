@@ -63,7 +63,7 @@ export const LeaderboardQuestsTab: React.FC<LeaderboardQuestsTabProps> = ({
           await syncLeaderboardEntry({
             uid: currentUid,
             displayName: currentDisplayName,
-            starkId: currentStarkId ?? '',
+            starkId: '',
             photoURL: auth.currentUser?.photoURL || null,
             totalPointsEarned,
           }).catch(() => {});
@@ -106,7 +106,7 @@ export const LeaderboardQuestsTab: React.FC<LeaderboardQuestsTabProps> = ({
       const bestLevelInfo = getLevelInfo(bestScore);
       map.set(currentUid, {
         uid: currentUid,
-        starkId: currentStarkId || existing?.starkId || '',
+        starkId: '',
         displayName: currentDisplayName || existing?.displayName || 'حسابك',
         photoURL: auth.currentUser?.photoURL || existing?.photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${currentUid}`,
         totalPointsEarned: bestScore,
@@ -201,7 +201,7 @@ export const LeaderboardQuestsTab: React.FC<LeaderboardQuestsTabProps> = ({
           <div className="bg-white border-2 border-amber-400 rounded-3xl p-3.5 shadow-sm flex items-center justify-between gap-2">
             <div>
               <span className="text-[11px] font-bold text-amber-800 block">
-                {isAdmin ? 'حساب الإدارة مُصفَّر من الترتيب العام' : currentUid ? 'ترتيبك بين جميع اللاعبين' : 'سجّل الدخول بـ ستارك ID لتدخل الترتيب'}
+                {isAdmin ? 'حساب الإدارة مُصفَّر من الترتيب العام' : currentUid ? 'ترتيبك بين جميع اللاعبين' : 'سجّل الدخول بـ STARK ID لتدخل الترتيب'}
               </span>
               <span className="text-base font-black text-slate-900 font-mono tabular-nums">
                 {isAdmin
@@ -235,7 +235,7 @@ export const LeaderboardQuestsTab: React.FC<LeaderboardQuestsTabProps> = ({
                 <Trophy className="w-4 h-4 text-amber-600" />
                 <span>جميع الحسابات وترتيبها</span>
               </h3>
-              <span className="text-[10px] font-bold text-slate-500">الصورة · ID · المستوى</span>
+              <span className="text-[10px] font-bold text-slate-500">الصورة · الاسم · المستوى</span>
             </div>
 
             {errorText ? (
@@ -288,17 +288,12 @@ export const LeaderboardQuestsTab: React.FC<LeaderboardQuestsTabProps> = ({
                           className="w-10 h-10 rounded-xl object-cover border-2 border-amber-400 bg-amber-100 shrink-0 shadow-sm"
                         />
 
-                        {/* Microsoft Style Account Info (Name & Stark ID) */}
+                        {/* Account Info (IDs kept strictly private) */}
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <span className="text-xs font-black text-slate-900 truncate">
                               {account.displayName}
                             </span>
-                            {account.starkId && (
-                              <span className="text-[10px] font-mono font-black text-amber-800 bg-amber-100 px-1.5 py-0.5 rounded-md tabular-nums" dir="ltr">
-                                #{account.starkId}
-                              </span>
-                            )}
                             {isYou && (
                               <span className="text-[9.5px] font-black text-emerald-700 flex items-center gap-0.5">
                                 <Crown className="w-3 h-3" />

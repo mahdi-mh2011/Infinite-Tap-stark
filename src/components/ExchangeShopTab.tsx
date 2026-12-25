@@ -3,8 +3,8 @@ import { EGG_TIERS, PET_DEFINITIONS, rollEgg, getRarityLabel, getTierPowerRange,
 import { EggTier, PetDefinition, PetInstance } from '../types';
 import { LevelInfo } from '../utils/level';
 import { Pet3DIcon } from './Pet3DIcon';
-import { RealisticEggHatch, TOTAL_CRACK_STEPS } from './RealisticEggHatch';
-import { Egg, Sparkles, X, DollarSign, ArrowRight, ArrowUpRight, Check, Lock, Trophy, Tag, Shield } from 'lucide-react';
+import { StarkVaultModal } from './StarkVaultModal';
+import { Egg, Sparkles, DollarSign, ArrowRight, Check, Lock, Trophy, Tag, Shield } from 'lucide-react';
 import { soundManager } from '../utils/audio';
 import { getChristmasCountdown, isChristmasEventActive } from '../utils/events';
 
@@ -47,9 +47,6 @@ export const ExchangeShopTab: React.FC<ExchangeShopTabProps> = ({
   const [selectedTierForHatch, setSelectedTierForHatch] = useState<EggTier | null>(null);
   const [newlyHatchedPet, setNewlyHatchedPet] = useState<PetDefinition | null>(null);
   const [purchasedInstanceId, setPurchasedInstanceId] = useState<string | null>(null);
-  const [hatchStep, setHatchStep] = useState<number>(0);
-  const [hatchTotal, setHatchTotal] = useState<number>(TOTAL_CRACK_STEPS);
-  const [isHatchRevealed, setIsHatchRevealed] = useState(false);
 
   const purchasingRef = useRef(false);
   const activeTierIndex = TIER_ORDER.indexOf(levelInfo.activeEggId);
@@ -116,9 +113,6 @@ export const ExchangeShopTab: React.FC<ExchangeShopTabProps> = ({
     setNewlyHatchedPet(pet);
     setPurchasedInstanceId(instanceId);
     setSelectedTierForHatch(tier);
-    setHatchStep(0);
-    setHatchTotal(TOTAL_CRACK_STEPS);
-    setIsHatchRevealed(false);
     soundManager.playClick(soundEnabled);
 
     window.setTimeout(() => {
@@ -136,8 +130,6 @@ export const ExchangeShopTab: React.FC<ExchangeShopTabProps> = ({
 
   const closeModal = () => {
     setSelectedTierForHatch(null);
-    setHatchStep(0);
-    setIsHatchRevealed(false);
     setNewlyHatchedPet(null);
     setPurchasedInstanceId(null);
   };
@@ -525,95 +517,17 @@ export const ExchangeShopTab: React.FC<ExchangeShopTabProps> = ({
         </div>
       )}
 
-      {/* Realistic Multi-Stage Hatching Modal (already purchased & saved!) */}
+      {/* Cinematic STARK Vault Reveal Sequence (already purchased & saved!) */}
       {selectedTierForHatch && newlyHatchedPet && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-[#FEF3C7] border-4 border-amber-400 rounded-3xl max-w-sm w-full p-5 text-center relative shadow-2xl">
-            <button
-              type="button"
-              onClick={closeModal}
-              aria-label="إغلاق (تم حفظ الـ Pet بحقيبتك)"
-              className="absolute top-3.5 left-3.5 w-9 h-9 flex items-center justify-center rounded-full bg-amber-200 hover:bg-amber-300 text-slate-800 transition cursor-pointer"
-            >
-              <X className="w-5 h-5" />
-            </button>
-
-            <h3 className="text-base font-black text-slate-900 mb-1">
-              {isHatchRevealed ? 'مبروك! فقست البيضة' : `كسر ${selectedTierForHatch.nameAr}`}
-            </h3>
-            <p className="text-[10px] font-bold text-emerald-700 mb-2">
-              تم خصم ${selectedTierForHatch.priceCash.toLocaleString()} وحفظ الـ Pet في حقيبتك ✓
-            </p>
-
-            {/* Smooth Cracking Progress Bar */}
-            <div className="w-full bg-white rounded-full h-2.5 mb-3 overflow-hidden border border-amber-300">
-              <div
-                className="bg-gradient-to-r from-amber-500 to-yellow-400 h-full rounded-full transition-all duration-300"
-                style={{ width: `${Math.min(100, (hatchStep / Math.max(1, hatchTotal)) * 100)}%` }}
-              />
-            </div>
-
-            {!isHatchRevealed ? (
-              <RealisticEggHatch
-                tier={selectedTierForHatch}
-                pet={newlyHatchedPet}
-                soundEnabled={soundEnabled}
-                hapticEnabled={hapticEnabled}
-                onProgressChange={(s, total) => {
-                  setHatchStep(s);
-                  setHatchTotal(total);
-                }}
-                onHatchComplete={() => setIsHatchRevealed(true)}
-              />
-            ) : (
-              <div className="my-2 p-4 rounded-2xl bg-white border-2 border-amber-400 flex flex-col items-center shadow-md">
-                <div className="mb-3 p-4 rounded-2xl bg-amber-100 border-2 border-amber-300 animate-bounce">
-                  <Pet3DIcon
-                    fluent3dUrl={newlyHatchedPet.fluent3dUrl}
-                    emoji={newlyHatchedPet.emoji}
-                    className="w-16 h-16"
-                  />
-                </div>
-                {(() => {
-                  const rarity = getRarityLabel(newlyHatchedPet.rarity);
-                  return (
-                    <span className={`px-3 py-1 rounded-full text-xs font-bold border mb-2 ${rarity.bg} ${rarity.text}`}>
-                      {rarity.label}
-                    </span>
-                  );
-                })()}
-                <h4 className="text-lg font-black text-slate-900 mb-1">{newlyHatchedPet.nameAr}</h4>
-                <p className="text-xs text-slate-600 mb-3">{newlyHatchedPet.description}</p>
-
-                <div className="w-full mb-4 text-xs font-mono">
-                  <div className="bg-amber-50 p-2.5 rounded-xl border border-amber-200 text-center">
-                    <span className="text-slate-500 block text-[10px]">مضاعف النقر</span>
-                    <span className="font-black text-amber-800 text-sm">×{newlyHatchedPet.tapMultiplier}</span>
-                  </div>
-                </div>
-
-                <div className="w-full grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={closeModal}
-                    className="py-2.5 rounded-2xl bg-slate-200 hover:bg-slate-300 text-xs font-black text-slate-800 transition cursor-pointer flex items-center justify-center gap-1"
-                  >
-                    <ArrowUpRight className="w-3.5 h-3.5" />
-                    <span>إبقاء بالحقيبة</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleEquipAndClose}
-                    className="py-2.5 rounded-2xl bg-gradient-to-r from-amber-500 to-yellow-400 hover:from-amber-400 hover:to-yellow-300 text-slate-950 text-xs font-black transition shadow-md cursor-pointer flex items-center justify-center gap-1"
-                  >
-                    <Check className="w-3.5 h-3.5" />
-                    <span>تجهيز الآن</span>
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
+        <StarkVaultModal
+          isOpen={true}
+          tier={selectedTierForHatch}
+          pet={newlyHatchedPet}
+          soundEnabled={soundEnabled}
+          hapticEnabled={hapticEnabled}
+          onEquipNow={handleEquipAndClose}
+          onKeepInBag={closeModal}
+        />
       )}
     </div>
   );

@@ -13,10 +13,10 @@
         },
         "starkId": {
           "type": "string",
-          "description": "Unique 4-digit STARK Account ID assigned to the player.",
-          "minLength": 4,
-          "maxLength": 4,
-          "pattern": "^[0-9]{4}$"
+          "description": "Unique 6-digit STARK Account ID assigned to the player.",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[0-9]{6}$"
         },
         "displayName": {
           "type": "string",
@@ -112,10 +112,10 @@
       "properties": {
         "starkId": {
           "type": "string",
-          "description": "Unique 4-digit STARK Account ID.",
-          "minLength": 4,
-          "maxLength": 4,
-          "pattern": "^[0-9]{4}$"
+          "description": "Unique 6-digit STARK Account ID.",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[0-9]{6}$"
         },
         "uid": {
           "type": "string",
@@ -159,10 +159,10 @@
         },
         "senderStarkId": {
           "type": "string",
-          "description": "Sender 4-digit STARK ID.",
-          "minLength": 4,
-          "maxLength": 4,
-          "pattern": "^[0-9]{4}$"
+          "description": "Sender 6-digit STARK ID.",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[0-9]{6}$"
         },
         "senderName": {
           "type": "string",
@@ -178,10 +178,10 @@
         },
         "recipientStarkId": {
           "type": "string",
-          "description": "Recipient 4-digit STARK ID.",
-          "minLength": 4,
-          "maxLength": 4,
-          "pattern": "^[0-9]{4}$"
+          "description": "Recipient 6-digit STARK ID.",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[0-9]{6}$"
         },
         "recipientName": {
           "type": "string",
@@ -207,6 +207,14 @@
           "enum": ["pending", "claimed"],
           "description": "Claim state of the gift."
         },
+        "hiddenBySender": {
+          "type": "boolean",
+          "description": "Whether the sender deleted this claimed record from their history view."
+        },
+        "hiddenByRecipient": {
+          "type": "boolean",
+          "description": "Whether the recipient deleted this claimed record from their history view."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -231,6 +239,87 @@
         "status",
         "createdAt",
         "claimedAt"
+      ]
+    },
+    "FriendRequest": {
+      "title": "FriendRequest",
+      "description": "Friend request or accepted friendship between two STARK accounts for one-tap transfers.",
+      "type": "object",
+      "properties": {
+        "senderUid": {
+          "type": "string",
+          "description": "Requester Firebase Auth UID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderStarkId": {
+          "type": "string",
+          "description": "Requester 6-digit STARK ID.",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[0-9]{6}$"
+        },
+        "senderName": {
+          "type": "string",
+          "description": "Requester display name.",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "senderLevel": {
+          "type": "number",
+          "description": "Requester level at request time."
+        },
+        "recipientUid": {
+          "type": "string",
+          "description": "Target player Firebase Auth UID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "recipientStarkId": {
+          "type": "string",
+          "description": "Target player 6-digit STARK ID.",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[0-9]{6}$"
+        },
+        "recipientName": {
+          "type": "string",
+          "description": "Target player display name.",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "recipientLevel": {
+          "type": "number",
+          "description": "Target player level at request time."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "accepted", "rejected"],
+          "description": "Friendship status."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the request was sent."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the request was updated."
+        }
+      },
+      "required": [
+        "senderUid",
+        "senderStarkId",
+        "senderName",
+        "senderLevel",
+        "recipientUid",
+        "recipientStarkId",
+        "recipientName",
+        "recipientLevel",
+        "status",
+        "createdAt",
+        "updatedAt"
       ]
     },
     "SiteConfig": {
@@ -329,9 +418,9 @@
         },
         "starkId": {
           "type": "string",
-          "description": "4-digit STARK ID if assigned, or empty string.",
-          "maxLength": 4,
-          "pattern": "^([0-9]{4})?$"
+          "description": "Always empty string on leaderboard to keep STARK IDs private.",
+          "maxLength": 6,
+          "pattern": "^([0-9]{6})?$"
         },
         "displayName": {
           "type": "string",
@@ -387,7 +476,13 @@
       "schema": {
         "$ref": "#/entities/FriendTransfer"
       },
-      "description": "Atomic player-to-player cash and pet transfers addressed by 4-digit STARK ID."
+      "description": "Atomic player-to-player cash and pet transfers addressed by 6-digit STARK ID."
+    },
+    "/friendRequests/{requestId}": {
+      "schema": {
+        "$ref": "#/entities/FriendRequest"
+      },
+      "description": "Friend requests and accepted friendships between two STARK accounts."
     },
     "/siteConfig/main": {
       "schema": {
@@ -405,7 +500,7 @@
       "schema": {
         "$ref": "#/entities/LeaderboardEntry"
       },
-      "description": "Public non-PII global leaderboard entries showing each player's displayName, starkId, level, league, and lifetime totalPointsEarned."
+      "description": "Public non-PII global leaderboard entries showing displayName, photoURL, level, league, and lifetime totalPointsEarned (starkId kept empty/hidden)."
     }
   }
 }

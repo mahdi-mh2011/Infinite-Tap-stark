@@ -356,8 +356,9 @@ export const Pet3DIcon: React.FC<Pet3DIconProps> = ({
   return (
     <img
       src={fluent3dUrl}
-      alt="Pet 3D"
-      className={`object-contain drop-shadow-[0_6px_12px_rgba(0,0,0,0.35)] select-none ${className}`}
+      alt={emoji ? `Pet ${emoji}` : 'Pet'}
+      referrerPolicy="no-referrer"
+      className={`object-contain drop-shadow-[0_6px_12px_rgba(0,0,0,0.3)] select-none ${className}`}
       onError={() => setImgError(true)}
     />
   );

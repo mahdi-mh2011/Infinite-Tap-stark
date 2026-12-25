@@ -83,7 +83,7 @@ export const EggShopTab: React.FC<EggShopTabProps> = ({
           <ShoppingBag className="w-6 h-6" />
         </div>
         <h2 className="text-lg font-bold text-white">متجر البيض والأساطير</h2>
-        <p className="text-xs text-slate-400 mt-1">اشترِ البيض الأربع وافقسه لاكتشاف حيوانات ستارك النادرة!</p>
+        <p className="text-xs text-slate-400 mt-1">اشترِ البيض الأربع وافقسه لاكتشاف حيوانات STARK النادرة!</p>
       </div>
 
       {/* Egg Tiers Grid */}

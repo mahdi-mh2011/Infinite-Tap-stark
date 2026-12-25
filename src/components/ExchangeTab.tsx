@@ -12,7 +12,6 @@ import {
   Zap,
   TrendingUp,
   ShieldCheck,
-  History,
 } from 'lucide-react';
 import { soundManager } from '../utils/audio';
 
@@ -28,13 +27,12 @@ interface ExchangeTabProps {
 
 const RATE = 100; // 100 points = $1
 
-// Instant 1-tap conversion preset packages
-const QUICK_PACKAGES = [
+const QUICK_PACKAGES: { cash: number; points: number; label: string }[] = [
   { cash: 1, points: 100, label: '$1 كاش' },
   { cash: 5, points: 500, label: '$5 كاش' },
   { cash: 10, points: 1000, label: '$10 كاش' },
   { cash: 25, points: 2500, label: '$25 كاش' },
-  { cash: 50, points: 500, label: '$50 كاش', pointsReq: 5000 },
+  { cash: 50, points: 5000, label: '$50 كاش' },
   { cash: 100, points: 10000, label: '$100 كاش' },
   { cash: 500, points: 50000, label: '$500 كاش' },
 ];
@@ -253,9 +251,9 @@ export const ExchangeTab: React.FC<ExchangeTabProps> = ({
           <span className="text-[10px] font-bold text-slate-500">سعر الصرف 1:100</span>
         </div>
 
-        <div className="grid grid-cols-2 gap-1.5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5 sm:gap-2">
           {QUICK_PACKAGES.map((pkg) => {
-            const reqPts = pkg.pointsReq || pkg.points;
+            const reqPts = pkg.points;
             const hasEnough = wholePoints >= reqPts;
             return (
               <button
@@ -297,7 +295,7 @@ export const ExchangeTab: React.FC<ExchangeTabProps> = ({
             <button
               type="button"
               onClick={() => executeExchange(maxConvertible)}
-              className="col-span-2 p-2 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-300 hover:from-amber-300 hover:to-yellow-200 border-2 border-amber-500 text-slate-950 font-black text-xs transition cursor-pointer active:scale-98 shadow-sm flex items-center justify-between px-3"
+              className="col-span-2 sm:col-span-3 lg:col-span-4 p-2.5 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-300 hover:from-amber-300 hover:to-yellow-200 border-2 border-amber-500 text-slate-950 font-black text-xs transition cursor-pointer active:scale-98 shadow-sm flex items-center justify-between px-3"
             >
               <div className="flex items-center gap-1.5">
                 <TrendingUp className="w-4 h-4 text-amber-900" />

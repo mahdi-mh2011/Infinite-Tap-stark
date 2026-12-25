@@ -16,7 +16,6 @@ import {
   Trophy,
   MousePointerClick,
   Egg,
-  Sparkles,
   RefreshCw,
   Clock,
   Zap,
@@ -36,9 +35,20 @@ import {
   CheckCircle2,
   AlertCircle,
   UserPlus,
+  UserMinus,
+  Trash2,
+  Smartphone,
+  Tablet,
+  Laptop,
+  Monitor,
+  Ban,
 } from 'lucide-react';
 import { PlayerStats, PetInstance } from '../types';
 import { LevelInfo } from '../utils/level';
+import {
+  DEVICE_EDITION_SPECS,
+  DeviceEditionId,
+} from '../utils/deviceEdition';
 import { getAutoTapSubscriptionInfo } from '../utils/subscription';
 import { SubscriptionStatusCard } from './SubscriptionStatusCard';
 import { MagicAiSupportModal } from './MagicAiSupportModal';
@@ -47,6 +57,7 @@ import { AboutGameModal } from './AboutGameModal';
 import { soundManager } from '../utils/audio';
 import { PET_DEFINITIONS, getRarityLabel, getRequiredLevelForPet } from '../data/pets';
 import {
+  FriendRequestRecord,
   FriendTransferRecord,
   StarkPublicProfile,
   isValidStarkId,
@@ -76,14 +87,22 @@ interface SettingsModalProps {
   equippedPetIds?: string[];
   incomingTransfers?: FriendTransferRecord[];
   sentTransfers?: FriendTransferRecord[];
+  incomingFriendRequests?: FriendRequestRecord[];
+  sentFriendRequests?: FriendRequestRecord[];
   onSendCash?: (friend: StarkPublicProfile, amount: number) => Promise<void>;
   onSendPet?: (friend: StarkPublicProfile, petInstanceId: string) => Promise<void>;
   onManualClaimTransfer?: (transferId: string) => Promise<void>;
+  onSendFriendRequest?: (friend: StarkPublicProfile) => Promise<void>;
+  onRespondFriendRequest?: (requestId: string, status: 'accepted' | 'rejected') => Promise<void>;
+  onRemoveFriend?: (requestId: string) => Promise<void>;
+  onHideTransfer?: (transferId: string, direction: 'in' | 'out') => Promise<void>;
+  onClearClaimedHistory?: () => Promise<void>;
   syncStatus?: 'idle' | 'saving' | 'saved' | 'error' | 'unverified';
   lastSavedText?: string | null;
   autoTapRunning?: boolean;
   isOwnerAccount?: boolean;
   christmasActive?: boolean;
+  activeDeviceEdition?: DeviceEditionId;
   onOpenAccount?: () => void;
   onGoToStore?: () => void;
   onRefreshGame?: () => Promise<void> | void;
@@ -109,14 +128,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   equippedPetIds = [],
   incomingTransfers = [],
   sentTransfers = [],
+  incomingFriendRequests = [],
+  sentFriendRequests = [],
   onSendCash,
   onSendPet,
   onManualClaimTransfer,
+  onSendFriendRequest,
+  onRespondFriendRequest,
+  onRemoveFriend,
+  onHideTransfer,
+  onClearClaimedHistory,
   syncStatus = 'idle',
   lastSavedText = null,
   autoTapRunning = false,
   isOwnerAccount = false,
   christmasActive = false,
+  activeDeviceEdition = 'phone',
   onOpenAccount,
   onGoToStore,
   onRefreshGame,
@@ -143,6 +170,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [cashInput, setCashInput] = useState('50');
   const [selectedPetInstanceId, setSelectedPetInstanceId] = useState<string>('');
   const [sending, setSending] = useState(false);
+  const [friendActionLoading, setFriendActionLoading] = useState<string | null>(null);
+  const [clearingHistory, setClearingHistory] = useState(false);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [copiedMyId, setCopiedMyId] = useState(false);
@@ -179,7 +208,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     onManualSave();
     soundManager.playExchange(soundEnabled);
     setSaveToast(
-      isSignedIn ? 'تم حفظ البيانات في ستارك ID السحابي بنجاح!' : 'تم حفظ البيانات محلياً بنجاح!'
+      isSignedIn ? 'تم حفظ البيانات في STARK ID السحابي بنجاح!' : 'تم حفظ البيانات محلياً بنجاح!'
     );
     setTimeout(() => setSaveToast(null), 2500);
   };
@@ -229,26 +258,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   const runLookup = async (rawCode: string) => {
-    const clean = rawCode.replace(/\D/g, '').slice(0, 4);
+    const clean = rawCode.replace(/\D/g, '').slice(0, 6);
     setLookupError(null);
     setActionError(null);
     setActionSuccess(null);
 
     if (!isSignedIn) {
-      setLookupError('سجّل الدخول بـ ستارك ID أولاً للبحث عن أصدقائك.');
+      setLookupError('سجّل الدخول بـ STARK ID أولاً للبحث عن أصدقائك.');
       setFoundFriend(null);
       return;
     }
 
     if (!isValidStarkId(clean)) {
       setFoundFriend(null);
-      setLookupError('أدخل رقم ستارك ID مكون من 4 أرقام.');
+      setLookupError('أدخل رقم STARK ID مكون من 6 أرقام.');
       return;
     }
 
     if (accountStarkId && clean === accountStarkId) {
       setFoundFriend(null);
-      setLookupError('هذا هو رقم ستارك ID الخاص بك! أدخل ID صديقك.');
+      setLookupError('هذا هو رقم STARK ID الخاص بك! أدخل ID صديقك.');
       return;
     }
 
@@ -257,7 +286,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       const profile = await lookupFriendByStarkId(clean);
       if (!profile) {
         setFoundFriend(null);
-        setLookupError(`لم يتم العثور على ستارك ID #${clean}`);
+        setLookupError(`لم يتم العثور على STARK ID #${clean}`);
       } else {
         setFoundFriend(profile);
         soundManager.playClick(soundEnabled);
@@ -331,6 +360,68 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     ...sentTransfers.map((t) => ({ ...t, direction: 'out' as const })),
   ].sort((a, b) => b.createdAtMs - a.createdAtMs);
 
+  const claimedHistoryCount = combinedHistory.filter((item) => item.status === 'claimed').length;
+
+  const pendingIncomingRequests = incomingFriendRequests.filter((r) => r.status === 'pending');
+  const pendingSentRequests = sentFriendRequests.filter((r) => r.status === 'pending');
+
+  const savedFriends = [
+    ...incomingFriendRequests
+      .filter((r) => r.status === 'accepted')
+      .map((r) => ({
+        requestId: r.id,
+        uid: r.senderUid,
+        starkId: r.senderStarkId,
+        displayName: r.senderName,
+        level: r.senderLevel,
+      })),
+    ...sentFriendRequests
+      .filter((r) => r.status === 'accepted')
+      .map((r) => ({
+        requestId: r.id,
+        uid: r.recipientUid,
+        starkId: r.recipientStarkId,
+        displayName: r.recipientName,
+        level: r.recipientLevel,
+      })),
+  ].filter((item, index, arr) => arr.findIndex((x) => x.uid === item.uid) === index);
+
+  const friendsBadgeCount =
+    incomingTransfers.filter((t) => t.status === 'pending').length + pendingIncomingRequests.length;
+
+  const getRelationForProfile = (uid: string) => {
+    const accepted = savedFriends.find((f) => f.uid === uid);
+    if (accepted) return { type: 'friend' as const, requestId: accepted.requestId };
+    const incoming = pendingIncomingRequests.find((r) => r.senderUid === uid);
+    if (incoming) return { type: 'incoming' as const, requestId: incoming.id };
+    const outgoing = pendingSentRequests.find((r) => r.recipientUid === uid);
+    if (outgoing) return { type: 'outgoing' as const, requestId: outgoing.id };
+    return { type: 'none' as const, requestId: null };
+  };
+
+  const activeEditionSpec = DEVICE_EDITION_SPECS[activeDeviceEdition];
+  const ActiveEditionIcon =
+    activeDeviceEdition === 'phone' || activeDeviceEdition === 'foldable'
+      ? Smartphone
+      : activeDeviceEdition === 'tablet'
+        ? Tablet
+        : activeDeviceEdition === 'desktop'
+          ? Monitor
+          : Laptop;
+
+  const formatTransferTime = (ms: number) => {
+    try {
+      return new Intl.DateTimeFormat('ar-IQ', {
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      }).format(new Date(ms));
+    } catch {
+      return '';
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-start sm:items-center justify-center p-3 overflow-y-auto"
@@ -349,7 +440,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <div>
               <h3 className="text-sm font-black text-slate-900 leading-tight">الإعدادات</h3>
               <span className="text-[10px] text-amber-800 font-bold">
-                تفضيلات · الأصدقاء · ستارك ID · النسخ
+                تفضيلات · الأصدقاء · STARK ID · النسخ
               </span>
             </div>
           </div>
@@ -382,7 +473,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
-                    <span className="text-[10px] font-black text-amber-300 tracking-wide">ستارك ID</span>
+                    <span className="text-[10px] font-black text-amber-300 tracking-wide">STARK ID</span>
                     {isSignedIn && accountStarkId && (
                       <span className="text-xs font-mono font-black text-slate-950 bg-amber-300 px-1.5 py-0.5 rounded-md leading-none tabular-nums" dir="ltr">
                         #{accountStarkId}
@@ -390,10 +481,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     )}
                   </div>
                   <div className="text-xs font-black text-white truncate mt-0.5">
-                    {isSignedIn ? accountName || 'لاعب ستارك ID' : 'دخول أو إنشاء ستارك ID'}
+                    {isSignedIn ? accountName || 'لاعب STARK ID' : 'دخول أو إنشاء STARK ID'}
                   </div>
                   <div className="text-[10px] font-bold text-slate-300 truncate">
-                    {isSignedIn ? 'محفوظ سحابياً ومربوط بهويتك ✓' : 'احصل على رقم ستارك ID مكون من 4 أرقام'}
+                    {isSignedIn ? 'خاص ومحفوظ سحابياً · STARK ✓' : 'احصل على رقم STARK ID مكون من 6 أرقام'}
                   </div>
                 </div>
               </div>
@@ -444,8 +535,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <Users className="w-3.5 h-3.5 shrink-0 text-sky-600" />
             <span>
               الأصدقاء
-              {incomingTransfers.filter((t) => t.status === 'pending').length > 0 && (
-                <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-rose-500 border border-white" />
+              {friendsBadgeCount > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 border border-white text-white text-[9px] font-black flex items-center justify-center">
+                  {friendsBadgeCount}
+                </span>
               )}
             </span>
           </button>
@@ -499,6 +592,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </div>
                   );
                 })}
+              </div>
+
+              <div className="bg-white border-2 border-sky-200 rounded-2xl px-3.5 py-2.5 shadow-sm space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="w-8 h-8 rounded-xl bg-sky-100 border border-sky-300 text-sky-800 flex items-center justify-center shrink-0">
+                      <ActiveEditionIcon className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[10px] font-bold text-slate-500">تم التحديد تلقائياً حسب جهازك</div>
+                      <div className="text-xs font-black text-slate-900 truncate">
+                        {activeEditionSpec?.labelAr || 'هاتف'}
+                      </div>
+                    </div>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-lg bg-slate-900 text-amber-300 text-[9.5px] font-black tracking-wide shrink-0">
+                    STARK
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 bg-rose-50 border border-rose-200 rounded-xl px-2.5 py-1.5 text-[9.5px] font-bold text-rose-800">
+                  <Ban className="w-3 h-3 shrink-0 text-rose-600" />
+                  <span>غير متوفرة لأجهزة التلفاز الذكية وأجهزة الكونسول</span>
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-2">
@@ -605,13 +721,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           {activeSection === 'friends' && (
             <div className="space-y-3">
-              {/* My ID Card */}
+              {/* My Private 6-Digit STARK ID Card */}
               {!isSignedIn ? (
                 <div className="bg-white border-2 border-amber-400 rounded-2xl p-3 text-center space-y-2">
                   <div className="w-10 h-10 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center mx-auto shadow-sm">
                     <UserPlus className="w-5 h-5" />
                   </div>
-                  <div className="text-xs font-black text-slate-900">أنشئ ستارك ID للتحويل مع الأصدقاء</div>
+                  <div className="text-xs font-black text-slate-900">أنشئ STARK ID لإضافة الأصدقاء والتحويل</div>
                   <button
                     type="button"
                     onClick={() => {
@@ -620,23 +736,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     }}
                     className="w-full py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs shadow-sm cursor-pointer"
                   >
-                    تسجيل أو إنشاء ستارك ID
+                    تسجيل أو إنشاء STARK ID
                   </button>
                 </div>
               ) : (
                 <div className="bg-slate-900 text-white border-2 border-amber-400 rounded-2xl p-3">
                   <div className="flex items-center justify-between gap-2">
                     <div>
-                      <span className="text-[10px] font-black text-amber-300 block">رقم ستارك ID الخاص بك</span>
-                      <div className="text-lg font-mono font-black tracking-[0.2em] text-amber-300 mt-0.5 tabular-nums" dir="ltr">
-                        {accountStarkId ? `#${accountStarkId}` : '....'}
+                      <span className="text-[10px] font-black text-amber-300 block">
+                        رقم STARK ID الخاص بك (سري · لا يظهر بالترتيب)
+                      </span>
+                      <div className="text-lg font-mono font-black tracking-[0.18em] text-amber-300 mt-0.5 tabular-nums" dir="ltr">
+                        {accountStarkId ? `#${accountStarkId}` : '......'}
                       </div>
                     </div>
                     {accountStarkId && (
                       <button
                         type="button"
                         onClick={handleCopyMyId}
-                        className="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black flex items-center gap-1 cursor-pointer"
+                        className="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black flex items-center gap-1 cursor-pointer shrink-0"
                       >
                         <Copy className="w-3 h-3" />
                         <span>{copiedMyId ? 'نُسخ' : 'نسخ'}</span>
@@ -646,11 +764,183 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               )}
 
-              {/* Search Friend by STARK ID */}
+              {/* Incoming Friend Requests */}
+              {isSignedIn && pendingIncomingRequests.length > 0 && (
+                <div className="bg-rose-50 border-2 border-rose-300 rounded-2xl p-3 space-y-2">
+                  <div className="text-xs font-black text-rose-950 flex items-center gap-1.5">
+                    <UserPlus className="w-4 h-4 text-rose-600" />
+                    <span>طلبات الصداقة الواردة ({pendingIncomingRequests.length})</span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {pendingIncomingRequests.map((req) => (
+                      <div
+                        key={req.id}
+                        className="bg-white border border-rose-200 rounded-xl p-2 flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-black text-slate-900 truncate">{req.senderName}</div>
+                          <div className="text-[10px] font-mono font-bold text-slate-500" dir="ltr">
+                            #{req.senderStarkId} · Lv.{req.senderLevel}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            disabled={friendActionLoading === req.id}
+                            onClick={async () => {
+                              if (!onRespondFriendRequest) return;
+                              setFriendActionLoading(req.id);
+                              try {
+                                await onRespondFriendRequest(req.id, 'accepted');
+                                soundManager.playExchange(soundEnabled);
+                                setSaveToast(`أصبح ${req.senderName} من أصدقائك!`);
+                                window.setTimeout(() => setSaveToast(null), 2200);
+                              } finally {
+                                setFriendActionLoading(null);
+                              }
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-black cursor-pointer disabled:opacity-50"
+                          >
+                            قبول
+                          </button>
+                          <button
+                            type="button"
+                            disabled={friendActionLoading === req.id}
+                            onClick={async () => {
+                              if (!onRespondFriendRequest) return;
+                              setFriendActionLoading(req.id);
+                              try {
+                                await onRespondFriendRequest(req.id, 'rejected');
+                              } finally {
+                                setFriendActionLoading(null);
+                              }
+                            }}
+                            className="px-2 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-800 text-[10px] font-black cursor-pointer disabled:opacity-50"
+                          >
+                            رفض
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Saved Friends List (One-tap transfer without searching ID!) */}
+              {isSignedIn && (
+                <div className="bg-white border-2 border-emerald-300 rounded-2xl p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-xs font-black text-slate-900 flex items-center gap-1.5">
+                      <Users className="w-4 h-4 text-emerald-600" />
+                      <span>أصدقائي ({savedFriends.length})</span>
+                    </div>
+                    <span className="text-[9.5px] font-bold text-slate-500">تحويل مباشر بدون بحث</span>
+                  </div>
+
+                  {savedFriends.length === 0 ? (
+                    <p className="text-[10.5px] font-bold text-slate-500 text-center py-2">
+                      ابحث عن صديق عبر رقم STARK ID (6 أرقام) وأرسل له طلب صداقة.
+                    </p>
+                  ) : (
+                    <div className="space-y-1.5 max-h-44 overflow-y-auto">
+                      {savedFriends.map((friend) => {
+                        const isSelected = foundFriend?.uid === friend.uid;
+                        return (
+                          <div
+                            key={friend.uid}
+                            className={`rounded-xl p-2 border flex items-center justify-between gap-2 ${
+                              isSelected ? 'bg-emerald-50 border-emerald-400' : 'bg-slate-50 border-slate-200'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="text-xs font-black text-slate-900 truncate">{friend.displayName}</div>
+                              <div className="text-[10px] font-mono font-bold text-slate-500" dir="ltr">
+                                #{friend.starkId} · Lv.{friend.level}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  soundManager.playClick(soundEnabled);
+                                  setLookupError(null);
+                                  setActionError(null);
+                                  setActionSuccess(null);
+                                  setFoundFriend({
+                                    uid: friend.uid,
+                                    starkId: friend.starkId,
+                                    displayName: friend.displayName,
+                                    level: friend.level,
+                                  });
+                                }}
+                                className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-black cursor-pointer"
+                              >
+                                تحويل
+                              </button>
+                              <button
+                                type="button"
+                                disabled={friendActionLoading === friend.requestId}
+                                onClick={async () => {
+                                  if (!onRemoveFriend) return;
+                                  setFriendActionLoading(friend.requestId);
+                                  try {
+                                    await onRemoveFriend(friend.requestId);
+                                    if (foundFriend?.uid === friend.uid) setFoundFriend(null);
+                                  } finally {
+                                    setFriendActionLoading(null);
+                                  }
+                                }}
+                                aria-label="حذف الصديق"
+                                title="حذف الصديق"
+                                className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 cursor-pointer disabled:opacity-50"
+                              >
+                                <UserMinus className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {pendingSentRequests.length > 0 && (
+                    <div className="pt-2 border-t border-slate-100 space-y-1">
+                      <div className="text-[10px] font-black text-amber-800">
+                        طلبات مرسلة ({pendingSentRequests.length})
+                      </div>
+                      {pendingSentRequests.map((req) => (
+                        <div key={req.id} className="flex items-center justify-between text-[10px] bg-amber-50/70 border border-amber-200 rounded-lg px-2 py-1">
+                          <span className="font-bold text-slate-800 truncate">
+                            {req.recipientName} <span className="font-mono text-slate-500" dir="ltr">#{req.recipientStarkId}</span>
+                          </span>
+                          <button
+                            type="button"
+                            disabled={friendActionLoading === req.id}
+                            onClick={async () => {
+                              if (!onRemoveFriend) return;
+                              setFriendActionLoading(req.id);
+                              try {
+                                await onRemoveFriend(req.id);
+                              } finally {
+                                setFriendActionLoading(null);
+                              }
+                            }}
+                            className="text-rose-700 font-black hover:underline cursor-pointer shrink-0 mr-2"
+                          >
+                            إلغاء
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Search Friend by 6-Digit STARK ID */}
               <div className="bg-white border-2 border-amber-300 rounded-2xl p-3 space-y-2.5">
                 <div className="text-xs font-black text-slate-900 flex items-center gap-1.5">
                   <Search className="w-4 h-4 text-sky-600" />
-                  <span>البحث عن صديق عبر STARK ID</span>
+                  <span>البحث عن لاعب عبر STARK ID (6 أرقام)</span>
                 </div>
 
                 <form
@@ -664,19 +954,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     type="text"
                     dir="ltr"
                     inputMode="numeric"
-                    maxLength={4}
+                    maxLength={6}
                     value={searchId}
                     onChange={(e) => {
-                      const digits = e.target.value.replace(/\D/g, '').slice(0, 4);
+                      const digits = e.target.value.replace(/\D/g, '').slice(0, 6);
                       setSearchId(digits);
-                      if (digits.length === 4 && isSignedIn) void runLookup(digits);
+                      if (digits.length === 6 && isSignedIn) void runLookup(digits);
                     }}
-                    placeholder="1234"
-                    className="flex-1 bg-amber-50 border-2 border-amber-300 rounded-xl px-3 py-2 text-center text-sm font-mono font-black tracking-[0.3em] text-slate-900 outline-none tabular-nums"
+                    placeholder="123456"
+                    className="flex-1 bg-amber-50 border-2 border-amber-300 rounded-xl px-3 py-2 text-center text-sm font-mono font-black tracking-[0.2em] text-slate-900 outline-none tabular-nums"
                   />
                   <button
                     type="submit"
-                    disabled={lookupLoading || searchId.length !== 4}
+                    disabled={lookupLoading || searchId.length !== 6}
                     className="px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-black flex items-center gap-1 cursor-pointer disabled:opacity-50"
                   >
                     {lookupLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
@@ -691,22 +981,81 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 )}
 
-                {foundFriend && (
-                  <div className="bg-sky-50 border-2 border-sky-400 rounded-xl p-2.5 flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <div className="w-8 h-8 rounded-xl bg-sky-600 text-white flex items-center justify-center shrink-0">
-                        <UserCheck className="w-4 h-4" />
+                {foundFriend && (() => {
+                  const relation = getRelationForProfile(foundFriend.uid);
+                  return (
+                    <div className="bg-sky-50 border-2 border-sky-400 rounded-xl p-2.5 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <div className="w-8 h-8 rounded-xl bg-sky-600 text-white flex items-center justify-center shrink-0">
+                            <UserCheck className="w-4 h-4" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-xs font-black text-slate-900 truncate">{foundFriend.displayName}</div>
+                            <div className="text-[10px] font-mono font-bold text-sky-700">Lv.{foundFriend.level}</div>
+                          </div>
+                        </div>
+                        <span className="font-mono font-black text-xs text-sky-900 bg-white border px-2 py-0.5 rounded-lg" dir="ltr">
+                          #{foundFriend.starkId}
+                        </span>
                       </div>
-                      <div className="min-w-0">
-                        <div className="text-xs font-black text-slate-900 truncate">{foundFriend.displayName}</div>
-                        <div className="text-[10px] font-mono font-bold text-sky-700">Lv.{foundFriend.level}</div>
-                      </div>
+
+                      {isSignedIn && (
+                        <div>
+                          {relation.type === 'friend' ? (
+                            <div className="text-[10px] font-black text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2 py-1 text-center">
+                              أصدقاء ✓ — يمكنك التحويل له مباشرة من قائمة أصدقائي
+                            </div>
+                          ) : relation.type === 'outgoing' ? (
+                            <div className="flex items-center justify-between text-[10px] font-black text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1">
+                              <span>تم إرسال طلب صداقة ⏳</span>
+                              {relation.requestId && onRemoveFriend && (
+                                <button
+                                  type="button"
+                                  onClick={() => void onRemoveFriend(relation.requestId!)}
+                                  className="text-rose-700 hover:underline cursor-pointer"
+                                >
+                                  إلغاء
+                                </button>
+                              )}
+                            </div>
+                          ) : relation.type === 'incoming' && relation.requestId && onRespondFriendRequest ? (
+                            <button
+                              type="button"
+                              onClick={() => void onRespondFriendRequest(relation.requestId!, 'accepted')}
+                              className="w-full py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-black cursor-pointer"
+                            >
+                              قبول طلب الصداقة الوارد
+                            </button>
+                          ) : onSendFriendRequest ? (
+                            <button
+                              type="button"
+                              disabled={friendActionLoading === `send_${foundFriend.uid}`}
+                              onClick={async () => {
+                                setFriendActionLoading(`send_${foundFriend.uid}`);
+                                setActionError(null);
+                                try {
+                                  await onSendFriendRequest(foundFriend);
+                                  soundManager.playExchange(soundEnabled);
+                                  setSaveToast(`تم إرسال طلب صداقة إلى ${foundFriend.displayName}!`);
+                                  window.setTimeout(() => setSaveToast(null), 2200);
+                                } catch (err) {
+                                  setActionError(err instanceof Error ? err.message : 'تعذر إرسال طلب الصداقة.');
+                                } finally {
+                                  setFriendActionLoading(null);
+                                }
+                              }}
+                              className="w-full py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-black flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
+                            >
+                              <UserPlus className="w-3.5 h-3.5" />
+                              <span>إرسال طلب صداقة</span>
+                            </button>
+                          ) : null}
+                        </div>
+                      )}
                     </div>
-                    <span className="font-mono font-black text-xs text-sky-900 bg-white border px-2 py-0.5 rounded-lg" dir="ltr">
-                      #{foundFriend.starkId}
-                    </span>
-                  </div>
-                )}
+                  );
+                })()}
               </div>
 
               {/* Send Gifting Panel */}
@@ -762,11 +1111,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               type="button"
                               disabled={isLevelLocked}
                               onClick={() => setSelectedPetInstanceId(inst.instanceId)}
-                              className={`w-full rounded-xl p-2 border flex items-center justify-between text-right ${isLevelLocked ? 'bg-slate-100 opacity-60' : isSelected ? 'bg-amber-100 border-amber-500' : 'bg-slate-50'}`}
+                              className={`w-full rounded-xl p-2 border flex items-center justify-between text-right cursor-pointer ${isLevelLocked ? 'bg-slate-100 opacity-60 cursor-not-allowed' : isSelected ? 'bg-amber-100 border-amber-500' : 'bg-slate-50'}`}
                             >
                               <div className="flex items-center gap-2">
                                 <span className="text-base">{def.emoji}</span>
-                                <div className="text-xs font-black text-slate-900">{def.nameAr}</div>
+                                <div className="text-xs font-black text-slate-900">
+                                  {inst.isGolden ? '⭐ ' : ''}{def.nameAr}
+                                </div>
                               </div>
                               <span className={`text-[10px] font-black px-2 py-0.5 rounded ${isLevelLocked ? 'bg-rose-100 text-rose-800' : 'text-sky-700'}`}>
                                 {isLevelLocked ? `يحتاج Lv.${reqLv}` : isSelected ? 'مختار ✓' : 'اختيار'}
@@ -793,34 +1144,125 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               )}
 
-              {/* History */}
+              {/* Full Transfer History with Delete & Clear */}
               <div className="bg-white border-2 border-amber-300 rounded-2xl p-3 space-y-2">
-                <div className="text-xs font-black text-slate-900">سجل التحويلات والأصدقاء</div>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-xs font-black text-slate-900">
+                    سجل التحويلات ({combinedHistory.length})
+                  </div>
+                  {claimedHistoryCount > 0 && onClearClaimedHistory && (
+                    <button
+                      type="button"
+                      disabled={clearingHistory}
+                      onClick={async () => {
+                        setClearingHistory(true);
+                        try {
+                          await onClearClaimedHistory();
+                          soundManager.playClick(soundEnabled);
+                          setSaveToast('تم حذف سجل التحويلات المكتملة.');
+                          window.setTimeout(() => setSaveToast(null), 2000);
+                        } finally {
+                          setClearingHistory(false);
+                        }
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[10px] font-black flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      <span>{clearingHistory ? 'جاري...' : 'حذف السجل'}</span>
+                    </button>
+                  )}
+                </div>
+
                 {combinedHistory.length === 0 ? (
-                  <p className="text-[10.5px] text-slate-500 text-center py-3">لا توجد تحويلات سابقة.</p>
+                  <p className="text-[10.5px] text-slate-500 text-center py-3">لا توجد تحويلات في السجل.</p>
                 ) : (
-                  <div className="space-y-1.5 max-h-48 overflow-y-auto">
+                  <div className="space-y-1.5 max-h-60 overflow-y-auto">
                     {combinedHistory.map((item) => {
                       const isIncoming = item.direction === 'in';
+                      const peerName = isIncoming ? item.senderName : item.recipientName;
+                      const peerId = isIncoming ? item.senderStarkId : item.recipientStarkId;
+                      const petDef = item.pet
+                        ? PET_DEFINITIONS.find((d) => d.id === item.pet!.petId)
+                        : null;
                       return (
-                        <div key={`${item.direction}_${item.id}`} className="bg-slate-50 border border-slate-200 rounded-xl p-2 flex items-center justify-between text-xs">
-                          <div>
-                            <span className="font-black text-slate-900">{isIncoming ? '📥 من ' : '📤 إلى '}{isIncoming ? item.senderName : item.recipientName}</span>
-                            <div className="text-[10px] font-bold text-slate-600">{item.type === 'cash' ? `$${item.cashAmount}` : 'Pet'}</div>
+                        <div
+                          key={`${item.direction}_${item.id}`}
+                          className={`border rounded-xl p-2.5 flex items-center justify-between gap-2 text-xs ${
+                            isIncoming && item.status === 'pending'
+                              ? 'bg-emerald-50 border-emerald-400'
+                              : 'bg-slate-50 border-slate-200'
+                          }`}
+                        >
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-black text-slate-900 truncate">
+                                {isIncoming ? '📥 استلام من ' : '📤 إرسال إلى '}
+                                {peerName}
+                              </span>
+                              {peerId && (
+                                <span className="text-[9.5px] font-mono font-bold text-slate-500 bg-white border border-slate-200 px-1 rounded" dir="ltr">
+                                  #{peerId}
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[10.5px] font-black text-slate-800">
+                              {item.type === 'cash' ? (
+                                <span className="text-emerald-700 font-mono">
+                                  💵 ${item.cashAmount.toLocaleString()} كاش
+                                </span>
+                              ) : (
+                                <span className="text-amber-900">
+                                  {petDef?.emoji || '🐾'} {petDef?.nameAr || item.pet?.petId || 'Pet'}
+                                  {item.pet?.isGolden ? ' · ⭐ ذهبي' : ''}
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[9.5px] font-bold text-slate-500">
+                              {formatTransferTime(item.createdAtMs)}
+                            </div>
                           </div>
-                          {isIncoming && item.status === 'pending' ? (
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                if (onManualClaimTransfer) await onManualClaimTransfer(item.id);
-                              }}
-                              className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[10px] font-black"
-                            >
-                              استلام
-                            </button>
-                          ) : (
-                            <span className="text-[10px] font-black text-emerald-700">{item.status === 'claimed' ? 'تم ✓' : 'معلق'}</span>
-                          )}
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {isIncoming && item.status === 'pending' ? (
+                              <button
+                                type="button"
+                                disabled={claimingId === item.id}
+                                onClick={async () => {
+                                  if (!onManualClaimTransfer) return;
+                                  setClaimingId(item.id);
+                                  try {
+                                    await onManualClaimTransfer(item.id);
+                                  } finally {
+                                    setClaimingId(null);
+                                  }
+                                }}
+                                className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-black cursor-pointer disabled:opacity-50"
+                              >
+                                {claimingId === item.id ? '...' : 'استلام'}
+                              </button>
+                            ) : (
+                              <span
+                                className={`text-[9.5px] font-black px-2 py-0.5 rounded-lg ${
+                                  item.status === 'claimed'
+                                    ? 'bg-emerald-100 text-emerald-800'
+                                    : 'bg-amber-100 text-amber-800'
+                                }`}
+                              >
+                                {item.status === 'claimed' ? 'تم ✓' : 'معلق'}
+                              </span>
+                            )}
+                            {item.status === 'claimed' && onHideTransfer && (
+                              <button
+                                type="button"
+                                onClick={() => void onHideTransfer(item.id, item.direction)}
+                                aria-label="حذف هذا السجل"
+                                title="حذف هذا السجل"
+                                className="p-1.5 rounded-lg bg-white hover:bg-rose-50 border border-slate-200 hover:border-rose-300 text-slate-500 hover:text-rose-700 cursor-pointer"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            )}
+                          </div>
                         </div>
                       );
                     })}
@@ -845,7 +1287,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <div className="min-w-0">
                       <div className="text-xs font-black text-slate-900">حفظ التقدم يدوياً</div>
                       <div className="text-[10px] font-bold text-slate-500">
-                        {isSignedIn ? 'مزامنة فورية مع ستارك ID' : 'حفظ في الجهاز'}
+                        {isSignedIn ? 'مزامنة فورية مع STARK ID' : 'حفظ في الجهاز'}
                       </div>
                     </div>
                   </div>

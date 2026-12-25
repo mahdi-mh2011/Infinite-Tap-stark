@@ -71,6 +71,10 @@ export interface CloudPlayerRecord {
 }
 
 export function isValidStarkId(raw: string | null | undefined): raw is string {
+  return typeof raw === 'string' && /^\d{6}$/.test(raw.trim());
+}
+
+export function isValidLegacyStarkId(raw: string | null | undefined): raw is string {
   return typeof raw === 'string' && /^\d{4}$/.test(raw.trim());
 }
 
@@ -799,7 +803,7 @@ export async function adminReplySupportTicket(
 }
 
 // =========================================================================
-// STARK Account 4-Digit ID Directory & Atomic Friend Transfers
+// STARK Account 6-Digit ID Directory, Friends & Atomic Transfers
 // =========================================================================
 
 export interface StarkPublicProfile {
@@ -821,12 +825,31 @@ export interface FriendTransferRecord {
   cashAmount: number;
   pet: PetInstance | null;
   status: 'pending' | 'claimed';
+  hiddenBySender?: boolean;
+  hiddenByRecipient?: boolean;
   createdAtMs: number;
   claimedAtMs: number | null;
 }
 
-function generateRandom4DigitId(): string {
-  return String(Math.floor(1000 + Math.random() * 9000));
+export type FriendRequestStatus = 'pending' | 'accepted' | 'rejected';
+
+export interface FriendRequestRecord {
+  id: string;
+  senderUid: string;
+  senderStarkId: string;
+  senderName: string;
+  senderLevel: number;
+  recipientUid: string;
+  recipientStarkId: string;
+  recipientName: string;
+  recipientLevel: number;
+  status: FriendRequestStatus;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+function generateRandom6DigitId(): string {
+  return String(Math.floor(100000 + Math.random() * 900000));
 }
 
 export async function ensurePlayerStarkId(
@@ -871,8 +894,8 @@ export async function ensurePlayerStarkId(
     }
   }
 
-  for (let attempt = 0; attempt < 20; attempt += 1) {
-    const candidate = generateRandom4DigitId();
+  for (let attempt = 0; attempt < 25; attempt += 1) {
+    const candidate = generateRandom6DigitId();
     const dirRef = doc(db, 'starkDirectory', candidate);
     try {
       const assigned = await runTransaction(db, async (tx) => {
@@ -995,6 +1018,8 @@ function mapTransferDoc(id: string, data: Record<string, unknown>): FriendTransf
           }
         : null,
     status: data.status === 'claimed' ? 'claimed' : 'pending',
+    hiddenBySender: Boolean(data.hiddenBySender),
+    hiddenByRecipient: Boolean(data.hiddenByRecipient),
     createdAtMs: createdTs && typeof createdTs.toMillis === 'function' ? createdTs.toMillis() : Date.now(),
     claimedAtMs:
       claimedTs && typeof claimedTs.toMillis === 'function' ? claimedTs.toMillis() : null,
@@ -1016,7 +1041,7 @@ export async function sendTransferToFriend(params: {
 }> {
   const cleanRecipientStarkId = String(params.recipientStarkId || '').trim();
   if (!isValidStarkId(cleanRecipientStarkId)) {
-    throw new Error('يرجى إدخال معرف STARK مكون من 4 أرقام صحيحة.');
+    throw new Error('يرجى إدخال معرف STARK مكون من 6 أرقام صحيحة.');
   }
   if (!isValidStarkId(params.senderStarkId)) {
     throw new Error('معرف STARK الخاص بك غير جاهز بعد.');
@@ -1285,13 +1310,13 @@ export function subscribeIncomingTransfers(
   myUid: string,
   onUpdate: (transfers: FriendTransferRecord[]) => void
 ): () => void {
-  const q = query(collection(db, 'transfers'), where('recipientUid', '==', myUid), limit(25));
+  const q = query(collection(db, 'transfers'), where('recipientUid', '==', myUid), limit(40));
   return onSnapshot(
     q,
     (snap) => {
-      const list = snap.docs.map((d) =>
-        mapTransferDoc(d.id, d.data() as Record<string, unknown>)
-      );
+      const list = snap.docs
+        .map((d) => mapTransferDoc(d.id, d.data() as Record<string, unknown>))
+        .filter((t) => !t.hiddenByRecipient);
       list.sort((a, b) => b.createdAtMs - a.createdAtMs);
       onUpdate(list);
     },
@@ -1305,14 +1330,192 @@ export function subscribeSentTransfers(
   myUid: string,
   onUpdate: (transfers: FriendTransferRecord[]) => void
 ): () => void {
-  const q = query(collection(db, 'transfers'), where('senderUid', '==', myUid), limit(20));
+  const q = query(collection(db, 'transfers'), where('senderUid', '==', myUid), limit(40));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs
+        .map((d) => mapTransferDoc(d.id, d.data() as Record<string, unknown>))
+        .filter((t) => !t.hiddenBySender);
+      list.sort((a, b) => b.createdAtMs - a.createdAtMs);
+      onUpdate(list);
+    },
+    () => {
+      // Ignore transient listener errors
+    }
+  );
+}
+
+export async function hideTransferFromHistory(
+  transferId: string,
+  direction: 'in' | 'out'
+): Promise<void> {
+  const path = `transfers/${transferId}`;
+  try {
+    const field = direction === 'out' ? 'hiddenBySender' : 'hiddenByRecipient';
+    await updateDoc(doc(db, 'transfers', transferId), { [field]: true });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function clearClaimedTransfersFromHistory(
+  items: { id: string; direction: 'in' | 'out'; status: 'pending' | 'claimed' }[]
+): Promise<number> {
+  const claimable = items.filter((item) => item.status === 'claimed');
+  let cleared = 0;
+  await Promise.allSettled(
+    claimable.map(async (item) => {
+      await hideTransferFromHistory(item.id, item.direction);
+      cleared += 1;
+    })
+  );
+  return cleared;
+}
+
+// =========================================================================
+// Friend Requests & Saved Friends List (STARK 6-Digit IDs)
+// =========================================================================
+
+function mapFriendRequestDoc(id: string, data: Record<string, unknown>): FriendRequestRecord {
+  const createdTs = data.createdAt as { toMillis?: () => number } | undefined;
+  const updatedTs = data.updatedAt as { toMillis?: () => number } | undefined;
+  const rawStatus = data.status;
+  const status: FriendRequestStatus =
+    rawStatus === 'accepted' || rawStatus === 'rejected' ? rawStatus : 'pending';
+  return {
+    id,
+    senderUid: typeof data.senderUid === 'string' ? data.senderUid : '',
+    senderStarkId: typeof data.senderStarkId === 'string' ? data.senderStarkId : '',
+    senderName: sanitizeDisplayName(data.senderName as string | undefined),
+    senderLevel:
+      typeof data.senderLevel === 'number' && Number.isFinite(data.senderLevel) && data.senderLevel >= 1
+        ? Math.floor(data.senderLevel)
+        : 1,
+    recipientUid: typeof data.recipientUid === 'string' ? data.recipientUid : '',
+    recipientStarkId: typeof data.recipientStarkId === 'string' ? data.recipientStarkId : '',
+    recipientName: sanitizeDisplayName(data.recipientName as string | undefined),
+    recipientLevel:
+      typeof data.recipientLevel === 'number' && Number.isFinite(data.recipientLevel) && data.recipientLevel >= 1
+        ? Math.floor(data.recipientLevel)
+        : 1,
+    status,
+    createdAtMs: createdTs && typeof createdTs.toMillis === 'function' ? createdTs.toMillis() : Date.now(),
+    updatedAtMs: updatedTs && typeof updatedTs.toMillis === 'function' ? updatedTs.toMillis() : Date.now(),
+  };
+}
+
+export async function sendFriendRequest(params: {
+  senderUid: string;
+  senderStarkId: string;
+  senderName: string;
+  senderLevel: number;
+  recipient: StarkPublicProfile;
+}): Promise<FriendRequestRecord> {
+  if (!isValidStarkId(params.senderStarkId)) {
+    throw new Error('معرف STARK الخاص بك غير جاهز بعد.');
+  }
+  if (!isValidStarkId(params.recipient.starkId)) {
+    throw new Error('يرجى إدخال معرف STARK مكون من 6 أرقام صحيحة.');
+  }
+  if (params.senderUid === params.recipient.uid) {
+    throw new Error('لا يمكنك إرسال طلب صداقة لنفسك.');
+  }
+
+  const reqRef = doc(collection(db, 'friendRequests'));
+  const path = `friendRequests/${reqRef.id}`;
+  const safeSenderLevel = Math.max(1, Math.min(100000, Math.floor(params.senderLevel || 1)));
+  const safeRecipientLevel = Math.max(1, Math.min(100000, Math.floor(params.recipient.level || 1)));
+
+  try {
+    await setDoc(reqRef, {
+      senderUid: params.senderUid,
+      senderStarkId: params.senderStarkId,
+      senderName: sanitizeDisplayName(params.senderName),
+      senderLevel: safeSenderLevel,
+      recipientUid: params.recipient.uid,
+      recipientStarkId: params.recipient.starkId,
+      recipientName: sanitizeDisplayName(params.recipient.displayName),
+      recipientLevel: safeRecipientLevel,
+      status: 'pending',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return {
+      id: reqRef.id,
+      senderUid: params.senderUid,
+      senderStarkId: params.senderStarkId,
+      senderName: sanitizeDisplayName(params.senderName),
+      senderLevel: safeSenderLevel,
+      recipientUid: params.recipient.uid,
+      recipientStarkId: params.recipient.starkId,
+      recipientName: sanitizeDisplayName(params.recipient.displayName),
+      recipientLevel: safeRecipientLevel,
+      status: 'pending',
+      createdAtMs: Date.now(),
+      updatedAtMs: Date.now(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function respondToFriendRequest(
+  requestId: string,
+  status: 'accepted' | 'rejected'
+): Promise<void> {
+  const path = `friendRequests/${requestId}`;
+  try {
+    await updateDoc(doc(db, 'friendRequests', requestId), {
+      status,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function removeFriendOrRequest(requestId: string): Promise<void> {
+  const path = `friendRequests/${requestId}`;
+  try {
+    await deleteDoc(doc(db, 'friendRequests', requestId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export function subscribeIncomingFriendRequests(
+  myUid: string,
+  onUpdate: (requests: FriendRequestRecord[]) => void
+): () => void {
+  const q = query(collection(db, 'friendRequests'), where('recipientUid', '==', myUid), limit(50));
   return onSnapshot(
     q,
     (snap) => {
       const list = snap.docs.map((d) =>
-        mapTransferDoc(d.id, d.data() as Record<string, unknown>)
+        mapFriendRequestDoc(d.id, d.data() as Record<string, unknown>)
       );
-      list.sort((a, b) => b.createdAtMs - a.createdAtMs);
+      list.sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+      onUpdate(list);
+    },
+    () => {
+      // Ignore transient listener errors
+    }
+  );
+}
+
+export function subscribeSentFriendRequests(
+  myUid: string,
+  onUpdate: (requests: FriendRequestRecord[]) => void
+): () => void {
+  const q = query(collection(db, 'friendRequests'), where('senderUid', '==', myUid), limit(50));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs.map((d) =>
+        mapFriendRequestDoc(d.id, d.data() as Record<string, unknown>)
+      );
+      list.sort((a, b) => b.updatedAtMs - a.updatedAtMs);
       onUpdate(list);
     },
     () => {
@@ -1366,7 +1569,6 @@ export async function syncLeaderboardEntry(params: {
   }
 
   const cleanName = sanitizeDisplayName(params.displayName);
-  const cleanStarkId = isValidStarkId(params.starkId) ? params.starkId.trim() : '';
   const cleanPhoto = typeof params.photoURL === 'string' && params.photoURL.trim().length > 0
     ? params.photoURL.trim()
     : `https://api.dicebear.com/7.x/bottts/svg?seed=${uid}`;
@@ -1374,16 +1576,17 @@ export async function syncLeaderboardEntry(params: {
   const levelInfo = getLevelInfo(cleanPoints);
   const cleanLeague = String(levelInfo.league.name || 'برونز').slice(0, 40);
 
-  const cacheKey = `${cleanName}|${cleanStarkId}|${cleanPhoto}|${cleanPoints}|${levelInfo.level}`;
+  const cacheKey = `${cleanName}|${cleanPhoto}|${cleanPoints}|${levelInfo.level}`;
   if (!params.force && lastLeaderboardSyncKeyByUid.get(uid) === cacheKey) {
     return;
   }
 
   const path = `leaderboard/${uid}`;
   try {
+    // Keep starkId strictly empty on the public leaderboard so every player keeps their ID private
     await setDoc(doc(db, 'leaderboard', uid), {
       uid,
-      starkId: cleanStarkId,
+      starkId: '',
       displayName: cleanName,
       photoURL: cleanPhoto,
       totalPointsEarned: cleanPoints,
@@ -1420,7 +1623,7 @@ export async function fetchGlobalLeaderboard(
       const uidVal = typeof data.uid === 'string' ? data.uid : d.id;
       return {
         uid: uidVal,
-        starkId: isValidStarkId(data.starkId as string) ? String(data.starkId) : '',
+        starkId: '',
         displayName: sanitizeDisplayName(data.displayName as string | undefined),
         photoURL: typeof data.photoURL === 'string' && data.photoURL.trim().length > 0
           ? data.photoURL
