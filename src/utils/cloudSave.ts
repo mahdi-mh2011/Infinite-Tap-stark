@@ -11,15 +11,20 @@ import {
   runTransaction,
   serverTimestamp,
   setDoc,
-  Timestamp,
   updateDoc,
   where,
 } from 'firebase/firestore';
 import { User as FirebaseUser } from 'firebase/auth';
 import { db, handleFirestoreError, OperationType } from '../firebase';
-import { INITIAL_QUESTS, PET_DEFINITIONS, VALID_PET_ID_SET, getRequiredLevelForPet } from '../data/pets';
+import { INITIAL_QUESTS, PET_DEFINITIONS, VALID_PET_ID_SET } from '../data/pets';
 import { PetInstance, PlayerStats } from '../types';
 import { getLevelInfo } from './level';
+import {
+  INFINITY_TAB_ONE_CASH_BONUS,
+  SubscriptionDurationKey,
+  computeExpiryFromDuration,
+  getInfinityTabOnePlanPriceCash,
+} from './subscription';
 
 export const ADMIN_EMAIL = 'jafarmhmd04@gmail.com';
 
@@ -66,6 +71,8 @@ export interface CloudPlayerRecord {
   eggsHatched: number;
   autoTapEnabled: boolean;
   autoTapExpiresAt: number | null;
+  infinityTabOneEnabled?: boolean;
+  infinityTabOneExpiresAt?: number | null;
   banned: boolean;
   banReason: string;
   updatedAtMs: number;
@@ -282,6 +289,13 @@ export async function listAllCloudPlayersForAdmin(): Promise<CloudPlayerRecord[]
           typeof data.autoTapExpiresAt === 'number' && Number.isFinite(data.autoTapExpiresAt) && data.autoTapExpiresAt > 0
             ? data.autoTapExpiresAt
             : null,
+        infinityTabOneEnabled: Boolean(data.infinityTabOneEnabled),
+        infinityTabOneExpiresAt:
+          typeof data.infinityTabOneExpiresAt === 'number' &&
+          Number.isFinite(data.infinityTabOneExpiresAt) &&
+          data.infinityTabOneExpiresAt > 0
+            ? data.infinityTabOneExpiresAt
+            : null,
         banned: Boolean(data.banned),
         banReason: typeof data.banReason === 'string' ? data.banReason : '',
         updatedAtMs: ts && typeof ts.toMillis === 'function' ? ts.toMillis() : 0,
@@ -421,6 +435,13 @@ export async function adminGiftPetByEmail(
         typeof data.autoTapExpiresAt === 'number' && Number.isFinite(data.autoTapExpiresAt) && data.autoTapExpiresAt > 0
           ? data.autoTapExpiresAt
           : null,
+      infinityTabOneEnabled: Boolean(data.infinityTabOneEnabled),
+      infinityTabOneExpiresAt:
+        typeof data.infinityTabOneExpiresAt === 'number' &&
+        Number.isFinite(data.infinityTabOneExpiresAt) &&
+        data.infinityTabOneExpiresAt > 0
+          ? data.infinityTabOneExpiresAt
+          : null,
       banned: Boolean(data.banned),
       banReason: typeof data.banReason === 'string' ? data.banReason : '',
       updatedAtMs: ts && typeof ts.toMillis === 'function' ? ts.toMillis() : Date.now(),
@@ -549,9 +570,215 @@ export async function adminGiftAutoTapByEmail(
       eggsHatched: safeNumber(statsObj.eggsHatched, MAX_POINTS),
       autoTapEnabled: Boolean(enabled),
       autoTapExpiresAt: cleanExpiresAt,
+      infinityTabOneEnabled: Boolean(data.infinityTabOneEnabled),
+      infinityTabOneExpiresAt:
+        typeof data.infinityTabOneExpiresAt === 'number' &&
+        Number.isFinite(data.infinityTabOneExpiresAt) &&
+        data.infinityTabOneExpiresAt > 0
+          ? data.infinityTabOneExpiresAt
+          : null,
       banned: Boolean(data.banned),
       banReason: typeof data.banReason === 'string' ? data.banReason : '',
       updatedAtMs: ts && typeof ts.toMillis === 'function' ? ts.toMillis() : 0,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function subscribeSelfToInfinityTabOne(params: {
+  uid: string;
+  duration: SubscriptionDurationKey;
+  isAdmin?: boolean;
+}): Promise<{
+  nextCash: number;
+  nextExpiresAt: number | null;
+  pricePaid: number;
+  bonusCash: number;
+}> {
+  const isOwnerAdmin = Boolean(params.isAdmin);
+  const effectiveDuration: SubscriptionDurationKey =
+    isOwnerAdmin && params.duration === 'unlimited' ? 'unlimited' : 'month';
+  const priceCash = isOwnerAdmin ? 0 : getInfinityTabOnePlanPriceCash(effectiveDuration);
+  const playerRef = doc(db, 'players', params.uid);
+
+  try {
+    return await runTransaction(db, async (tx) => {
+      const snap = await tx.get(playerRef);
+      if (!snap.exists()) {
+        throw new Error('يرجى حفظ حسابك أولاً قبل الاشتراك.');
+      }
+      const data = snap.data() as Record<string, unknown>;
+      if (data.banned === true && !isOwnerAdmin) {
+        throw new Error('لا يمكن إتمام الاشتراك الآن.');
+      }
+
+      const currentCash = safeNumber(data.cash, MAX_CASH);
+      if (!isOwnerAdmin && currentCash + 0.001 < priceCash) {
+        throw new Error(`رصيد الكاش غير كافٍ! تحتاج إلى $${priceCash.toLocaleString()} كاش.`);
+      }
+
+      const currentExpiry =
+        typeof data.infinityTabOneExpiresAt === 'number' &&
+        Number.isFinite(data.infinityTabOneExpiresAt) &&
+        data.infinityTabOneExpiresAt > 0
+          ? data.infinityTabOneExpiresAt
+          : typeof data.autoTapExpiresAt === 'number' &&
+            Number.isFinite(data.autoTapExpiresAt) &&
+            data.autoTapExpiresAt > 0
+            ? data.autoTapExpiresAt
+            : null;
+
+      const nextExpiresAt =
+        isOwnerAdmin && effectiveDuration === 'unlimited'
+          ? null
+          : computeExpiryFromDuration(effectiveDuration, currentExpiry);
+
+      const nextCash = safeNumber(
+        Math.max(0, currentCash - priceCash + INFINITY_TAB_ONE_CASH_BONUS),
+        MAX_CASH
+      );
+
+      if (isOwnerAdmin) {
+        tx.update(playerRef, {
+          cash: nextCash,
+          autoTapEnabled: true,
+          autoTapExpiresAt: nextExpiresAt,
+          infinityTabOneEnabled: true,
+          infinityTabOneExpiresAt: nextExpiresAt,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        const statsObj = (data.stats && typeof data.stats === 'object'
+          ? data.stats
+          : {}) as Record<string, unknown>;
+        const nextStats = {
+          totalClicks: safeNumber(statsObj.totalClicks, MAX_POINTS),
+          eggsHatched: safeNumber(statsObj.eggsHatched, MAX_POINTS),
+          petsSold: safeNumber(statsObj.petsSold, MAX_POINTS),
+          totalExchanged: safeNumber(statsObj.totalExchanged, MAX_POINTS),
+          petsFused: safeNumber(statsObj.petsFused, MAX_POINTS),
+          cashSpent: safeNumber(safeNumber(statsObj.cashSpent, MAX_CASH) + priceCash, MAX_CASH),
+          pointsSpent: safeNumber(statsObj.pointsSpent, MAX_POINTS),
+        };
+        tx.update(playerRef, {
+          cash: nextCash,
+          autoTapEnabled: true,
+          autoTapExpiresAt: nextExpiresAt,
+          infinityTabOneEnabled: true,
+          infinityTabOneExpiresAt: nextExpiresAt,
+          stats: nextStats,
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      return {
+        nextCash,
+        nextExpiresAt,
+        pricePaid: priceCash,
+        bonusCash: INFINITY_TAB_ONE_CASH_BONUS,
+      };
+    });
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      !error.message.includes('Firebase') &&
+      !error.message.includes('permission') &&
+      !error.message.includes('PERMISSION_DENIED')
+    ) {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.UPDATE, `players/${params.uid}`);
+  }
+}
+
+export async function adminSetInfinityTabOneByUid(
+  targetUid: string,
+  enabled: boolean,
+  expiresAt?: number | null,
+  grantBonusCash = true
+): Promise<void> {
+  const path = `players/${targetUid}`;
+  try {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'players', targetUid);
+      const snap = await tx.get(ref);
+      if (!snap.exists()) {
+        throw new Error('لم يتم العثور على حساب اللاعب.');
+      }
+      const data = snap.data() as Record<string, unknown>;
+      const cleanExpiresAt =
+        enabled && typeof expiresAt === 'number' && Number.isFinite(expiresAt) && expiresAt > 0
+          ? Math.round(expiresAt)
+          : null;
+      const currentCash = safeNumber(data.cash, MAX_CASH);
+      const nextCash =
+        enabled && grantBonusCash
+          ? safeNumber(currentCash + INFINITY_TAB_ONE_CASH_BONUS, MAX_CASH)
+          : currentCash;
+      tx.update(ref, {
+        cash: nextCash,
+        autoTapEnabled: Boolean(enabled),
+        autoTapExpiresAt: cleanExpiresAt,
+        infinityTabOneEnabled: Boolean(enabled),
+        infinityTabOneExpiresAt: cleanExpiresAt,
+        updatedAt: serverTimestamp(),
+      });
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function adminGiftInfinityTabOneByEmail(
+  rawEmail: string,
+  enabled: boolean,
+  duration: SubscriptionDurationKey = 'month'
+): Promise<CloudPlayerRecord | null> {
+  const cleanEmail = sanitizeEmail(rawEmail);
+  if (!cleanEmail) return null;
+  const path = 'players';
+  try {
+    const q = query(collection(db, path), where('email', '==', cleanEmail), limit(1));
+    const snap = await getDocs(q);
+    if (snap.empty) return null;
+    const d = snap.docs[0];
+    const data = d.data() as Record<string, unknown>;
+    const targetUid = typeof data.uid === 'string' ? data.uid : d.id;
+    const currentExpiry =
+      typeof data.infinityTabOneExpiresAt === 'number' &&
+      Number.isFinite(data.infinityTabOneExpiresAt) &&
+      data.infinityTabOneExpiresAt > 0
+        ? data.infinityTabOneExpiresAt
+        : null;
+    const expiresAt = enabled ? computeExpiryFromDuration(duration, currentExpiry) : null;
+    await adminSetInfinityTabOneByUid(targetUid, enabled, expiresAt, enabled);
+    const ts = data.updatedAt as { toMillis?: () => number } | undefined;
+    const petsArr = Array.isArray(data.pets) ? data.pets : [];
+    const statsObj = (data.stats && typeof data.stats === 'object'
+      ? data.stats
+      : {}) as Record<string, unknown>;
+    const currentCash = safeNumber(data.cash, MAX_CASH);
+    return {
+      uid: targetUid,
+      starkId: isValidStarkId(data.starkId as string) ? String(data.starkId) : '',
+      displayName: typeof data.displayName === 'string' ? data.displayName : 'لاعب STARK',
+      email: typeof data.email === 'string' ? data.email : cleanEmail,
+      points: safeNumber(data.points, MAX_POINTS),
+      totalPointsEarned: safeNumber(data.totalPointsEarned, MAX_POINTS),
+      cash: enabled ? safeNumber(currentCash + INFINITY_TAB_ONE_CASH_BONUS, MAX_CASH) : currentCash,
+      petsCount: petsArr.length,
+      equippedPetIds: Array.isArray(data.equippedPetIds)
+        ? data.equippedPetIds.filter((x): x is string => typeof x === 'string').slice(0, 4)
+        : [],
+      eggsHatched: safeNumber(statsObj.eggsHatched, MAX_POINTS),
+      autoTapEnabled: Boolean(enabled),
+      autoTapExpiresAt: expiresAt,
+      infinityTabOneEnabled: Boolean(enabled),
+      infinityTabOneExpiresAt: expiresAt,
+      banned: Boolean(data.banned),
+      banReason: typeof data.banReason === 'string' ? data.banReason : '',
+      updatedAtMs: ts && typeof ts.toMillis === 'function' ? ts.toMillis() : Date.now(),
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
@@ -593,6 +820,13 @@ export async function adminFindPlayerByEmail(
         typeof data.autoTapExpiresAt === 'number' && Number.isFinite(data.autoTapExpiresAt) && data.autoTapExpiresAt > 0
           ? data.autoTapExpiresAt
           : null,
+      infinityTabOneEnabled: Boolean(data.infinityTabOneEnabled),
+      infinityTabOneExpiresAt:
+        typeof data.infinityTabOneExpiresAt === 'number' &&
+        Number.isFinite(data.infinityTabOneExpiresAt) &&
+        data.infinityTabOneExpiresAt > 0
+          ? data.infinityTabOneExpiresAt
+          : null,
       banned: Boolean(data.banned),
       banReason: typeof data.banReason === 'string' ? data.banReason : '',
       updatedAtMs: ts && typeof ts.toMillis === 'function' ? ts.toMillis() : 0,
@@ -609,22 +843,29 @@ export async function adminSetPlayerBan(
   meta?: { displayName?: string; email?: string; offendingMessage?: string }
 ): Promise<void> {
   const cleanReason = banned ? String(reason).trim().slice(0, 200) : '';
-  const playerPath = `players/${targetUid}`;
   const banRef = doc(db, 'bans', targetUid);
 
   try {
     const playerRef = doc(db, 'players', targetUid);
     const playerSnap = await getDoc(playerRef);
     const pData = playerSnap.exists() ? (playerSnap.data() as Record<string, unknown>) : null;
-    if (pData) {
+    // Bans are strictly chat-only (watch-only) — clear any legacy account/game lock on the player doc
+    if (pData && (pData.banned === true || (typeof pData.banReason === 'string' && pData.banReason))) {
       await updateDoc(playerRef, {
-        banned: Boolean(banned),
-        banReason: cleanReason,
+        banned: false,
+        banReason: '',
         updatedAt: serverTimestamp(),
       });
     }
 
     const banSnap = await getDoc(banRef);
+    const existingData = banSnap.exists() ? (banSnap.data() as Record<string, unknown>) : null;
+    const prevWarnings =
+      existingData && typeof existingData.warnings === 'number' && Number.isFinite(existingData.warnings)
+        ? Math.max(0, Math.floor(existingData.warnings))
+        : 0;
+    const nextWarnings = banned ? Math.min(100, Math.max(2, prevWarnings)) : 0;
+
     const displayName = sanitizeDisplayName(
       meta?.displayName || (typeof pData?.displayName === 'string' ? pData.displayName : 'لاعب STARK')
     );
@@ -638,6 +879,7 @@ export async function adminSetPlayerBan(
         displayName,
         ...(email ? { email } : {}),
         banned: Boolean(banned),
+        warnings: nextWarnings,
         reason: cleanReason,
         source: 'admin',
         ...(meta?.offendingMessage
@@ -651,6 +893,7 @@ export async function adminSetPlayerBan(
         displayName,
         ...(email ? { email } : {}),
         banned: Boolean(banned),
+        warnings: nextWarnings,
         reason: cleanReason,
         source: 'admin',
         ...(meta?.offendingMessage
@@ -659,12 +902,73 @@ export async function adminSetPlayerBan(
         updatedAt: serverTimestamp(),
       });
     }
-
-    if (banned) {
-      void deleteDoc(doc(db, 'leaderboard', targetUid)).catch(() => {});
-    }
   } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, playerPath);
+    handleFirestoreError(error, OperationType.UPDATE, `bans/${targetUid}`);
+  }
+}
+
+export async function adminWarnPlayerChat(
+  targetUid: string,
+  reason = '',
+  meta?: { displayName?: string; email?: string; offendingMessage?: string }
+): Promise<{ warnings: number; banned: boolean }> {
+  const cleanReason =
+    String(reason || '').trim().slice(0, 200) ||
+    'تحذير أول: يرجى الالتزام بقوانين الاحترام في الشات.';
+  const banRef = doc(db, 'bans', targetUid);
+
+  try {
+    const banSnap = await getDoc(banRef);
+    const existingData = banSnap.exists() ? (banSnap.data() as Record<string, unknown>) : null;
+    const prevWarnings =
+      existingData && typeof existingData.warnings === 'number' && Number.isFinite(existingData.warnings)
+        ? Math.max(0, Math.floor(existingData.warnings))
+        : 0;
+    const alreadyBanned = Boolean(existingData?.banned);
+    const nextWarnings = Math.min(100, prevWarnings + 1);
+    const shouldBan = alreadyBanned || nextWarnings >= 2;
+
+    const displayName = sanitizeDisplayName(
+      meta?.displayName ||
+        (typeof existingData?.displayName === 'string' ? existingData.displayName : 'لاعب STARK')
+    );
+    const email = sanitizeEmail(
+      meta?.email || (typeof existingData?.email === 'string' ? existingData.email : '')
+    );
+
+    if (!banSnap.exists()) {
+      await setDoc(banRef, {
+        uid: targetUid,
+        displayName,
+        ...(email ? { email } : {}),
+        banned: false,
+        warnings: 1,
+        reason: cleanReason,
+        source: 'admin',
+        ...(meta?.offendingMessage
+          ? { offendingMessage: String(meta.offendingMessage).trim().slice(0, 300) }
+          : {}),
+        bannedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      return { warnings: 1, banned: false };
+    }
+
+    await updateDoc(banRef, {
+      displayName,
+      ...(email ? { email } : {}),
+      banned: shouldBan,
+      warnings: nextWarnings,
+      reason: cleanReason,
+      source: 'admin',
+      ...(meta?.offendingMessage
+        ? { offendingMessage: String(meta.offendingMessage).trim().slice(0, 300) }
+        : {}),
+      updatedAt: serverTimestamp(),
+    });
+    return { warnings: nextWarnings, banned: shouldBan };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `bans/${targetUid}`);
   }
 }
 
@@ -871,9 +1175,10 @@ export interface FriendTransferRecord {
   recipientUid: string;
   recipientStarkId: string;
   recipientName: string;
-  type: 'cash' | 'pet';
+  type: 'cash' | 'pet' | 'infinity_tab_one';
   cashAmount: number;
   pet: PetInstance | null;
+  subscriptionDuration?: SubscriptionDurationKey;
   status: 'pending' | 'claimed';
   hiddenBySender?: boolean;
   hiddenByRecipient?: boolean;
@@ -1045,6 +1350,17 @@ function mapTransferDoc(id: string, data: Record<string, unknown>): FriendTransf
   const claimedTs = data.claimedAt as { toMillis?: () => number } | undefined;
   const rawPet =
     data.pet && typeof data.pet === 'object' ? (data.pet as Record<string, unknown>) : null;
+  const mappedType: FriendTransferRecord['type'] =
+    data.type === 'infinity_tab_one'
+      ? 'infinity_tab_one'
+      : data.type === 'pet'
+        ? 'pet'
+        : 'cash';
+  const rawDur = data.subscriptionDuration;
+  const subscriptionDuration: SubscriptionDurationKey | undefined =
+    rawDur === 'week' || rawDur === 'month' || rawDur === 'quarter' || rawDur === 'unlimited'
+      ? rawDur
+      : undefined;
   return {
     id,
     senderUid: typeof data.senderUid === 'string' ? data.senderUid : '',
@@ -1053,7 +1369,7 @@ function mapTransferDoc(id: string, data: Record<string, unknown>): FriendTransf
     recipientUid: typeof data.recipientUid === 'string' ? data.recipientUid : '',
     recipientStarkId: typeof data.recipientStarkId === 'string' ? data.recipientStarkId : '',
     recipientName: typeof data.recipientName === 'string' ? data.recipientName : 'لاعب STARK',
-    type: data.type === 'pet' ? 'pet' : 'cash',
+    type: mappedType,
     cashAmount: safeNumber(data.cashAmount, MAX_CASH),
     pet:
       rawPet && typeof rawPet.petId === 'string'
@@ -1067,6 +1383,7 @@ function mapTransferDoc(id: string, data: Record<string, unknown>): FriendTransf
                 : Date.now(),
           }
         : null,
+    ...(subscriptionDuration ? { subscriptionDuration } : {}),
     status: data.status === 'claimed' ? 'claimed' : 'pending',
     hiddenBySender: Boolean(data.hiddenBySender),
     hiddenByRecipient: Boolean(data.hiddenByRecipient),
@@ -1081,14 +1398,18 @@ export async function sendTransferToFriend(params: {
   senderStarkId: string;
   senderName: string;
   recipientStarkId: string;
-  type: 'cash' | 'pet';
+  type: 'cash' | 'infinity_tab_one';
   cashAmount?: number;
-  petInstanceId?: string;
+  subscriptionDuration?: SubscriptionDurationKey;
+  isAdminSender?: boolean;
 }): Promise<{
   transfer: FriendTransferRecord;
   nextSenderCash: number;
   nextSenderPets: PetInstance[];
 }> {
+  if ((params.type as string) === 'pet') {
+    throw new Error('تم إلغاء تحويل البتات بين الأصدقاء؛ يمكنك بيعها وشراءها من سوق البتات بدلاً من ذلك.');
+  }
   const cleanRecipientStarkId = String(params.recipientStarkId || '').trim();
   if (!isValidStarkId(cleanRecipientStarkId)) {
     throw new Error('يرجى إدخال معرف STARK مكون من 6 أرقام صحيحة.');
@@ -1119,7 +1440,7 @@ export async function sendTransferToFriend(params: {
       }
 
       const senderData = senderSnap.data() as Record<string, unknown>;
-      if (senderData.banned === true) {
+      if (senderData.banned === true && !params.isAdminSender) {
         throw new Error('لا يمكنك إرسال الهدايا أثناء حظر الحساب.');
       }
 
@@ -1132,37 +1453,17 @@ export async function sendTransferToFriend(params: {
         throw new Error('لا يمكنك الإرسال إلى هذا الحساب.');
       }
 
-      // Resolve recipient level before any transaction writes (Firestore requires reads before writes)
-      let recipientLevel =
-        typeof dirData.level === 'number' && Number.isFinite(dirData.level) && dirData.level >= 1
-          ? Math.floor(dirData.level)
-          : 0;
-      if (params.type === 'pet' && recipientLevel < 1) {
-        const recipientLbSnap = await tx.get(doc(db, 'leaderboard', recipientUid));
-        if (recipientLbSnap.exists()) {
-          const lbData = recipientLbSnap.data() as Record<string, unknown>;
-          if (typeof lbData.level === 'number' && Number.isFinite(lbData.level) && lbData.level >= 1) {
-            recipientLevel = Math.floor(lbData.level);
-          } else if (typeof lbData.totalPointsEarned === 'number') {
-            recipientLevel = getLevelInfo(lbData.totalPointsEarned).level;
-          }
-        }
-      }
-      const resolvedRecipientLevel = Math.max(1, recipientLevel || 1);
-
       const currentCash = safeNumber(senderData.cash, MAX_CASH);
       const currentPets = Array.isArray(senderData.pets)
         ? (senderData.pets as PetInstance[])
         : [];
-      const currentEquipped = Array.isArray(senderData.equippedPetIds)
-        ? (senderData.equippedPetIds as string[])
-        : [];
 
       const safeSenderName = sanitizeDisplayName(params.senderName);
       let nextCash = currentCash;
-      let nextPets = currentPets;
+      const nextPets = currentPets;
       let sentCashAmount = 0;
-      let sentPet: PetInstance | null = null;
+      const sentPet: PetInstance | null = null;
+      let sentDuration: SubscriptionDurationKey | undefined;
 
       if (params.type === 'cash') {
         const cleanAmount = Math.round((Number(params.cashAmount) || 0) * 100) / 100;
@@ -1179,49 +1480,25 @@ export async function sendTransferToFriend(params: {
           updatedAt: serverTimestamp(),
         });
       } else {
-        const targetInstId = String(params.petInstanceId || '').trim();
-        if (!targetInstId) {
-          throw new Error('اختر Pet لإرساله أولاً.');
+        const rawDur = params.subscriptionDuration || 'month';
+        const effectiveDuration: SubscriptionDurationKey =
+          params.isAdminSender && rawDur === 'unlimited' ? 'unlimited' : 'month';
+        const priceCash = params.isAdminSender
+          ? 0
+          : getInfinityTabOnePlanPriceCash(effectiveDuration);
+        if (!params.isAdminSender && currentCash + 0.001 < priceCash) {
+          throw new Error(`رصيد الكاش لديك غير كافٍ! تحتاج إلى $${priceCash.toLocaleString()} كاش.`);
         }
-        if (currentEquipped.includes(targetInstId)) {
-          throw new Error('لا يمكن إرسال Pet مجهز! انزعه من خانات التجهيز أولاً.');
-        }
-        const targetPet = currentPets.find((p) => p.instanceId === targetInstId);
-        if (!targetPet || !VALID_PET_ID_SET.has(targetPet.petId)) {
-          throw new Error('لم يتم العثور على هذا الـ Pet في حقيبتك.');
-        }
-        const petDef = PET_DEFINITIONS.find((d) => d.id === targetPet.petId);
-        const requiredLevel = petDef ? getRequiredLevelForPet(petDef) : 1;
-        if (resolvedRecipientLevel < requiredLevel) {
-          throw new Error(
-            `ميصير! مستوى صديقك (Lv.${resolvedRecipientLevel}) لا يكفي لاستلام ${petDef?.nameAr || 'هذا الـ Pet'} — يحتاج Lv.${requiredLevel}.`
-          );
-        }
-        sentPet = {
-          instanceId: String(targetPet.instanceId).slice(0, 64),
-          petId: String(targetPet.petId).slice(0, 64),
-          isGolden: Boolean(targetPet.isGolden),
-          obtainedAt:
-            typeof targetPet.obtainedAt === 'number' && Number.isFinite(targetPet.obtainedAt)
-              ? targetPet.obtainedAt
-              : Date.now(),
-        };
-        nextPets = currentPets.filter((p) => p.instanceId !== targetInstId);
+        sentDuration = effectiveDuration;
+        sentCashAmount = INFINITY_TAB_ONE_CASH_BONUS;
+        nextCash = Math.max(0, Math.round((currentCash - priceCash) * 100) / 100);
         tx.update(senderRef, {
-          pets: nextPets.map((p) => ({
-            instanceId: String(p.instanceId || '').slice(0, 64),
-            petId: String(p.petId || '').slice(0, 64),
-            isGolden: Boolean(p.isGolden),
-            obtainedAt:
-              typeof p.obtainedAt === 'number' && Number.isFinite(p.obtainedAt)
-                ? p.obtainedAt
-                : Date.now(),
-          })),
+          cash: nextCash,
           updatedAt: serverTimestamp(),
         });
       }
 
-      tx.set(transferRef, {
+      const transferDocPayload: Record<string, unknown> = {
         senderUid: params.senderUid,
         senderStarkId: params.senderStarkId,
         senderName: safeSenderName,
@@ -1234,7 +1511,11 @@ export async function sendTransferToFriend(params: {
         status: 'pending',
         createdAt: serverTimestamp(),
         claimedAt: null,
-      });
+      };
+      if (sentDuration) {
+        transferDocPayload.subscriptionDuration = sentDuration;
+      }
+      tx.set(transferRef, transferDocPayload);
 
       const record: FriendTransferRecord = {
         id: transferRef.id,
@@ -1247,6 +1528,7 @@ export async function sendTransferToFriend(params: {
         type: params.type,
         cashAmount: sentCashAmount,
         pet: sentPet,
+        ...(sentDuration ? { subscriptionDuration: sentDuration } : {}),
         status: 'pending',
         createdAtMs: Date.now(),
         claimedAtMs: null,
@@ -1280,6 +1562,8 @@ export async function claimIncomingTransfer(
   transfer: FriendTransferRecord;
   creditedCash: number;
   creditedPet: PetInstance | null;
+  activatedInfinityTabOne?: boolean;
+  infinityExpiresAt?: number | null;
 } | null> {
   const transferRef = doc(db, 'transfers', transferId);
   const playerRef = doc(db, 'players', myUid);
@@ -1302,8 +1586,37 @@ export async function claimIncomingTransfer(
 
       let creditedCash = 0;
       let creditedPet: PetInstance | null = null;
+      let activatedInfinityTabOne = false;
+      let infinityExpiresAt: number | null = null;
 
-      if (mapped.type === 'cash' && mapped.cashAmount > 0) {
+      if (mapped.type === 'infinity_tab_one') {
+        const currentCash = safeNumber(pData.cash, MAX_CASH);
+        const nextCash = safeNumber(currentCash + INFINITY_TAB_ONE_CASH_BONUS, MAX_CASH);
+        const existingExpiry =
+          typeof pData.infinityTabOneExpiresAt === 'number' &&
+          Number.isFinite(pData.infinityTabOneExpiresAt) &&
+          pData.infinityTabOneExpiresAt > 0
+            ? pData.infinityTabOneExpiresAt
+            : typeof pData.autoTapExpiresAt === 'number' &&
+              Number.isFinite(pData.autoTapExpiresAt) &&
+              pData.autoTapExpiresAt > 0
+              ? pData.autoTapExpiresAt
+              : null;
+        const duration = mapped.subscriptionDuration || 'month';
+        infinityExpiresAt =
+          duration === 'unlimited' ? null : computeExpiryFromDuration(duration, existingExpiry);
+        creditedCash = INFINITY_TAB_ONE_CASH_BONUS;
+        activatedInfinityTabOne = true;
+        tx.update(playerRef, {
+          cash: nextCash,
+          autoTapEnabled: true,
+          autoTapExpiresAt: infinityExpiresAt,
+          infinityTabOneEnabled: true,
+          infinityTabOneExpiresAt: infinityExpiresAt,
+          lastClaimedTransferId: transferId,
+          updatedAt: serverTimestamp(),
+        });
+      } else if (mapped.type === 'cash' && mapped.cashAmount > 0) {
         const currentCash = safeNumber(pData.cash, MAX_CASH);
         const nextCash = safeNumber(currentCash + mapped.cashAmount, MAX_CASH);
         creditedCash = mapped.cashAmount;
@@ -1346,6 +1659,8 @@ export async function claimIncomingTransfer(
         transfer: { ...mapped, status: 'claimed', claimedAtMs: Date.now() },
         creditedCash,
         creditedPet,
+        activatedInfinityTabOne,
+        infinityExpiresAt,
       };
     });
   } catch (error) {
@@ -1721,24 +2036,15 @@ export async function adminSyncAllPlayersToLeaderboard(): Promise<number> {
 }
 
 /* ============================================================
- * Global Home Chat & Persistent Hard Ban System (Magic AI + Admin)
+ * Chat Warning & Watch-Only Ban System (Magic AI + Admin)
  * ============================================================ */
-
-export interface ChatMessageRecord {
-  id: string;
-  uid: string;
-  senderName: string;
-  senderLevel: number;
-  isAdmin: boolean;
-  text: string;
-  createdAtMs: number;
-}
 
 export interface PlayerBanRecord {
   uid: string;
   displayName: string;
   email: string;
   banned: boolean;
+  warnings: number;
   reason: string;
   source: 'admin' | 'magic_ai';
   offendingMessage: string;
@@ -1749,89 +2055,24 @@ export interface PlayerBanRecord {
 function parseBanDoc(uid: string, data: Record<string, unknown>): PlayerBanRecord {
   const bannedAtTs = data.bannedAt as { toMillis?: () => number } | undefined;
   const updatedAtTs = data.updatedAt as { toMillis?: () => number } | undefined;
+  const rawWarnings =
+    typeof data.warnings === 'number' && Number.isFinite(data.warnings)
+      ? Math.max(0, Math.floor(data.warnings))
+      : data.banned
+        ? 2
+        : 0;
   return {
     uid: typeof data.uid === 'string' && data.uid ? data.uid : uid,
     displayName: typeof data.displayName === 'string' ? data.displayName : 'لاعب STARK',
     email: typeof data.email === 'string' ? data.email : '',
     banned: Boolean(data.banned),
+    warnings: rawWarnings,
     reason: typeof data.reason === 'string' ? data.reason : '',
     source: data.source === 'magic_ai' ? 'magic_ai' : 'admin',
     offendingMessage: typeof data.offendingMessage === 'string' ? data.offendingMessage : '',
     bannedAtMs: bannedAtTs && typeof bannedAtTs.toMillis === 'function' ? bannedAtTs.toMillis() : 0,
     updatedAtMs: updatedAtTs && typeof updatedAtTs.toMillis === 'function' ? updatedAtTs.toMillis() : 0,
   };
-}
-
-export function subscribeGlobalChat(
-  onUpdate: (messages: ChatMessageRecord[]) => void,
-  onError?: (err: unknown) => void
-): () => void {
-  const q = query(
-    collection(db, 'chatMessages'),
-    where('createdAt', '>=', Timestamp.fromMillis(0)),
-    orderBy('createdAt', 'desc'),
-    limit(60)
-  );
-  return onSnapshot(
-    q,
-    (snap) => {
-      const list: ChatMessageRecord[] = snap.docs
-        .map((d) => {
-          const data = d.data() as Record<string, unknown>;
-          const ts = data.createdAt as { toMillis?: () => number } | undefined;
-          return {
-            id: d.id,
-            uid: typeof data.uid === 'string' ? data.uid : '',
-            senderName: typeof data.senderName === 'string' ? data.senderName : 'لاعب STARK',
-            senderLevel:
-              typeof data.senderLevel === 'number' && Number.isFinite(data.senderLevel)
-                ? Math.max(1, Math.floor(data.senderLevel))
-                : 1,
-            isAdmin: Boolean(data.isAdmin),
-            text: typeof data.text === 'string' ? data.text : '',
-            createdAtMs: ts && typeof ts.toMillis === 'function' ? ts.toMillis() : Date.now(),
-          };
-        })
-        .reverse();
-      onUpdate(list);
-    },
-    (error) => {
-      if (onError) onError(error);
-    }
-  );
-}
-
-export async function sendGlobalChatMessage(params: {
-  uid: string;
-  senderName: string;
-  senderLevel: number;
-  isAdmin: boolean;
-  text: string;
-}): Promise<void> {
-  const cleanText = String(params.text || '').trim().slice(0, 300);
-  if (!cleanText) return;
-  const msgRef = doc(collection(db, 'chatMessages'));
-  try {
-    await setDoc(msgRef, {
-      uid: params.uid,
-      senderName: sanitizeDisplayName(params.senderName),
-      senderLevel: Math.max(1, Math.min(100000, Math.floor(params.senderLevel || 1))),
-      isAdmin: Boolean(params.isAdmin),
-      text: cleanText,
-      createdAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, `chatMessages/${msgRef.id}`);
-  }
-}
-
-export async function adminDeleteChatMessage(messageId: string): Promise<void> {
-  const path = `chatMessages/${messageId}`;
-  try {
-    await deleteDoc(doc(db, 'chatMessages', messageId));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
-  }
 }
 
 export function subscribeMyBan(
@@ -1864,17 +2105,17 @@ export async function fetchMyBan(uid: string): Promise<PlayerBanRecord | null> {
   }
 }
 
-export async function applyMagicAiBan(params: {
+export async function applyMagicAiStrike(params: {
   uid: string;
   displayName: string;
   email?: string | null;
   reason: string;
   offendingMessage: string;
-}): Promise<void> {
+}): Promise<{ outcome: 'warning' | 'banned'; warnings: number }> {
   const banRef = doc(db, 'bans', params.uid);
   const cleanReason =
     String(params.reason || '').trim().slice(0, 200) ||
-    'رصد نظام Magic AI استخدام كلمات مسيئة مخالفة لقوانين الشات.';
+    'مخالفة قوانين الشات العام في Infinite Tap · STARK.';
   const cleanMsg = String(params.offendingMessage || '').trim().slice(0, 300);
   const cleanName = sanitizeDisplayName(params.displayName);
   const cleanEmail = sanitizeEmail(params.email);
@@ -1882,28 +2123,64 @@ export async function applyMagicAiBan(params: {
   try {
     const existingSnap = await getDoc(banRef);
     if (!existingSnap.exists()) {
+      // Strike 1: Warning only — player is still allowed to send another message
       await setDoc(banRef, {
         uid: params.uid,
         displayName: cleanName,
         ...(cleanEmail ? { email: cleanEmail } : {}),
-        banned: true,
+        banned: false,
+        warnings: 1,
         reason: cleanReason,
         source: 'magic_ai',
         offendingMessage: cleanMsg,
         bannedAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-    } else if (existingSnap.data()?.banned === false) {
+      return { outcome: 'warning', warnings: 1 };
+    }
+
+    const data = existingSnap.data() as Record<string, unknown>;
+    if (data?.banned === true) {
+      const existingW =
+        typeof data.warnings === 'number' && Number.isFinite(data.warnings)
+          ? Math.max(2, Math.floor(data.warnings))
+          : 2;
+      return { outcome: 'banned', warnings: existingW };
+    }
+
+    const prevWarnings =
+      typeof data?.warnings === 'number' && Number.isFinite(data.warnings)
+        ? Math.max(0, Math.floor(data.warnings))
+        : 0;
+
+    if (prevWarnings === 0) {
+      // Strike 1 after previous unban/reset
       await updateDoc(banRef, {
         displayName: cleanName,
-        banned: true,
+        banned: false,
+        warnings: 1,
         reason: cleanReason,
         source: 'magic_ai',
         offendingMessage: cleanMsg,
         bannedAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      return { outcome: 'warning', warnings: 1 };
     }
+
+    // Strike 2+: Chat-only mute (watch-only)
+    const nextWarnings = Math.min(100, prevWarnings + 1);
+    await updateDoc(banRef, {
+      displayName: cleanName,
+      banned: true,
+      warnings: nextWarnings,
+      reason: cleanReason,
+      source: 'magic_ai',
+      offendingMessage: cleanMsg,
+      bannedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return { outcome: 'banned', warnings: nextWarnings };
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `bans/${params.uid}`);
   }

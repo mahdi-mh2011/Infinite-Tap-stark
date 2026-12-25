@@ -30,7 +30,6 @@ import {
   Search,
   Send,
   Loader2,
-  Lock,
   Copy,
   CheckCircle2,
   AlertCircle,
@@ -43,19 +42,23 @@ import {
   Monitor,
   Ban,
 } from 'lucide-react';
-import { PlayerStats, PetInstance } from '../types';
+import { PlayerStats } from '../types';
 import { LevelInfo } from '../utils/level';
 import {
   DEVICE_EDITION_SPECS,
   DeviceEditionId,
 } from '../utils/deviceEdition';
-import { getAutoTapSubscriptionInfo } from '../utils/subscription';
+import {
+  INFINITY_TAB_ONE_NAME,
+  getAutoTapSubscriptionInfo,
+  getInfinityTabOneStatus,
+} from '../utils/subscription';
 import { SubscriptionStatusCard } from './SubscriptionStatusCard';
 import { MagicAiSupportModal } from './MagicAiSupportModal';
 import { VersionsModal } from './VersionsModal';
 import { AboutGameModal } from './AboutGameModal';
 import { soundManager } from '../utils/audio';
-import { PET_DEFINITIONS, getRarityLabel, getRequiredLevelForPet } from '../data/pets';
+import { PET_DEFINITIONS } from '../data/pets';
 import {
   FriendRequestRecord,
   FriendTransferRecord,
@@ -63,7 +66,6 @@ import {
   isValidStarkId,
   lookupFriendByStarkId,
 } from '../utils/cloudSave';
-import { Pet3DIcon } from './Pet3DIcon';
 import { QuickAccountSwitcher } from './QuickAccountSwitcher';
 import { SavedAccountEntry } from '../utils/savedAccounts';
 
@@ -85,14 +87,11 @@ interface SettingsModalProps {
   accountEmail?: string | null;
   accountName?: string | null;
   cash?: number;
-  pets?: PetInstance[];
-  equippedPetIds?: string[];
   incomingTransfers?: FriendTransferRecord[];
   sentTransfers?: FriendTransferRecord[];
   incomingFriendRequests?: FriendRequestRecord[];
   sentFriendRequests?: FriendRequestRecord[];
   onSendCash?: (friend: StarkPublicProfile, amount: number) => Promise<void>;
-  onSendPet?: (friend: StarkPublicProfile, petInstanceId: string) => Promise<void>;
   onManualClaimTransfer?: (transferId: string) => Promise<void>;
   onSendFriendRequest?: (friend: StarkPublicProfile) => Promise<void>;
   onRespondFriendRequest?: (requestId: string, status: 'accepted' | 'rejected') => Promise<void>;
@@ -128,14 +127,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   accountEmail = null,
   accountName = null,
   cash = 0,
-  pets = [],
-  equippedPetIds = [],
   incomingTransfers = [],
   sentTransfers = [],
   incomingFriendRequests = [],
   sentFriendRequests = [],
   onSendCash,
-  onSendPet,
   onManualClaimTransfer,
   onSendFriendRequest,
   onRespondFriendRequest,
@@ -167,14 +163,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
-  // Friends & Gifting local state
+  // Friends & Cash Gifting local state
   const [searchId, setSearchId] = useState('');
   const [lookupLoading, setLookupLoading] = useState(false);
   const [lookupError, setLookupError] = useState<string | null>(null);
   const [foundFriend, setFoundFriend] = useState<StarkPublicProfile | null>(null);
-  const [sendMode, setSendMode] = useState<'cash' | 'pet'>('cash');
   const [cashInput, setCashInput] = useState('50');
-  const [selectedPetInstanceId, setSelectedPetInstanceId] = useState<string>('');
   const [sending, setSending] = useState(false);
   const [friendActionLoading, setFriendActionLoading] = useState<string | null>(null);
   const [clearingHistory, setClearingHistory] = useState(false);
@@ -183,21 +177,35 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [copiedMyId, setCopiedMyId] = useState(false);
   const [claimingId, setClaimingId] = useState<string | null>(null);
 
-  const sendablePets = pets.filter((p) => !equippedPetIds.includes(p.instanceId));
-
   useEffect(() => {
-    if (!isOpen || !gameState.autoTapEnabled || !gameState.autoTapExpiresAt) return;
+    const hasTimedAutoTap = Boolean(gameState.autoTapEnabled && gameState.autoTapExpiresAt);
+    const hasTimedInfinity = Boolean(
+      gameState.infinityTabOneEnabled && gameState.infinityTabOneExpiresAt
+    );
+    if (!isOpen || (!hasTimedAutoTap && !hasTimedInfinity)) return;
     const id = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(id);
-  }, [isOpen, gameState.autoTapEnabled, gameState.autoTapExpiresAt]);
+  }, [
+    isOpen,
+    gameState.autoTapEnabled,
+    gameState.autoTapExpiresAt,
+    gameState.infinityTabOneEnabled,
+    gameState.infinityTabOneExpiresAt,
+  ]);
 
   if (!isOpen) return null;
 
-  const subInfo = getAutoTapSubscriptionInfo(
+  const autoTapSubInfo = getAutoTapSubscriptionInfo(
     gameState.autoTapEnabled,
     gameState.autoTapExpiresAt,
     nowMs
   );
+  const infinityInfo = getInfinityTabOneStatus(
+    gameState.infinityTabOneEnabled,
+    gameState.infinityTabOneExpiresAt,
+    nowMs
+  );
+  const subInfo = infinityInfo.isActive || infinityInfo.status === 'expired' ? infinityInfo : autoTapSubInfo;
 
   const cashSpent = Math.round((gameState.stats.cashSpent ?? 0) * 100) / 100;
   const pointsSpent = Math.floor(gameState.stats.pointsSpent ?? 0);
@@ -310,52 +318,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setActionError(null);
     setActionSuccess(null);
 
-    if (sendMode === 'cash') {
-      const parsed = Math.floor(Number(cashInput) || 0);
-      if (parsed < 1) {
-        setActionError('أدخل مبلغاً لا يقل عن $1.');
-        return;
-      }
-      if (cash < parsed) {
-        setActionError('رصيد الكاش لديك غير كافٍ.');
-        return;
-      }
-      if (!onSendCash) return;
-      setSending(true);
-      try {
-        await onSendCash(foundFriend, parsed);
-        soundManager.playExchange(soundEnabled);
-        setActionSuccess(`تم إرسال $${parsed.toLocaleString()} بنجاح إلى ${foundFriend.displayName} ✓`);
-      } catch (err) {
-        setActionError(err instanceof Error ? err.message : 'تعذر إرسال الفلوس.');
-      } finally {
-        setSending(false);
-      }
+    const parsed = Math.floor(Number(cashInput) || 0);
+    if (parsed < 1) {
+      setActionError('أدخل مبلغاً لا يقل عن $1.');
       return;
     }
-
-    if (!selectedPetInstanceId) {
-      setActionError('اختر Pet لإرساله.');
+    if (cash < parsed) {
+      setActionError('رصيد الكاش لديك غير كافٍ.');
       return;
     }
-    const targetPet = sendablePets.find((p) => p.instanceId === selectedPetInstanceId);
-    const targetDef = targetPet ? PET_DEFINITIONS.find((d) => d.id === targetPet.petId) : null;
-    if (targetDef) {
-      const reqLv = getRequiredLevelForPet(targetDef);
-      if (foundFriend.level < reqLv) {
-        setActionError(`ميصير! مستوى صديقك (Lv.${foundFriend.level}) لا يكفي — يحتاج Lv.${reqLv}.`);
-        return;
-      }
-    }
-    if (!onSendPet) return;
+    if (!onSendCash) return;
     setSending(true);
     try {
-      await onSendPet(foundFriend, selectedPetInstanceId);
+      await onSendCash(foundFriend, parsed);
       soundManager.playExchange(soundEnabled);
-      setSelectedPetInstanceId('');
-      setActionSuccess(`تم إرسال الـ Pet بنجاح إلى ${foundFriend.displayName} ✓`);
+      setActionSuccess(`تم إرسال $${parsed.toLocaleString()} بنجاح إلى ${foundFriend.displayName} ✓`);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'تعذر إرسال الـ Pet.');
+      setActionError(err instanceof Error ? err.message : 'تعذر إرسال الفلوس.');
     } finally {
       setSending(false);
     }
@@ -709,7 +688,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       {subInfo.isActive ? <Zap className="w-4.5 h-4.5" /> : <Clock className="w-4.5 h-4.5" />}
                     </div>
                     <div className="min-w-0">
-                      <div className="text-xs font-black text-slate-900">اشتراك التكبيس التلقائي</div>
+                      <div className="text-xs font-black text-slate-900">
+                        اشتراك <span dir="ltr">{INFINITY_TAB_ONE_NAME}</span>
+                      </div>
                       <div className={`text-[10px] font-bold truncate font-mono ${subInfo.isActive ? 'text-emerald-700' : subInfo.status === 'expired' ? 'text-rose-700' : 'text-slate-500'}`}>
                         {subInfo.status === 'active_timed' ? `متبقي: ${subInfo.formattedShort}` : subInfo.status === 'active_unlimited' ? 'مفعّل (مفتوح)' : subInfo.status === 'expired' ? 'انتهى الاشتراك' : 'غير مفعّل'}
                       </div>
@@ -1080,88 +1061,36 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 })()}
               </div>
 
-              {/* Send Gifting Panel */}
+              {/* Send Cash Panel */}
               {foundFriend && isSignedIn && (
                 <div className="bg-white border-2 border-emerald-400 rounded-2xl p-3 space-y-2.5">
                   <div className="flex items-center justify-between text-xs font-black text-slate-900">
-                    <span>إرسال إلى {foundFriend.displayName}</span>
+                    <span>إرسال كاش ($) إلى {foundFriend.displayName}</span>
                     <span className="font-mono text-emerald-700">${cash.toLocaleString()}</span>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-1 bg-amber-50 p-1 rounded-xl">
-                    <button
-                      type="button"
-                      onClick={() => setSendMode('cash')}
-                      className={`py-1.5 rounded-lg text-[11px] font-black transition cursor-pointer ${sendMode === 'cash' ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-700'}`}
-                    >
-                      إرسال كاش ($)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSendMode('pet')}
-                      className={`py-1.5 rounded-lg text-[11px] font-black transition cursor-pointer ${sendMode === 'pet' ? 'bg-amber-500 text-slate-950 shadow-sm' : 'text-slate-700'}`}
-                    >
-                      إرسال Pet ({sendablePets.length})
-                    </button>
+                  <div className="space-y-2">
+                    <input
+                      type="number"
+                      min={1}
+                      value={cashInput}
+                      onChange={(e) => setCashInput(e.target.value)}
+                      placeholder="المبلغ بالدولار"
+                      className="w-full bg-emerald-50 border-2 border-emerald-300 rounded-xl px-3 py-2 text-xs font-mono font-black text-slate-900 outline-none tabular-nums"
+                    />
                   </div>
-
-                  {sendMode === 'cash' ? (
-                    <div className="space-y-2">
-                      <input
-                        type="number"
-                        min={1}
-                        value={cashInput}
-                        onChange={(e) => setCashInput(e.target.value)}
-                        placeholder="المبلغ بالدولار"
-                        className="w-full bg-emerald-50 border-2 border-emerald-300 rounded-xl px-3 py-2 text-xs font-mono font-black text-slate-900 outline-none tabular-nums"
-                      />
-                    </div>
-                  ) : (
-                    <div className="space-y-1.5 max-h-40 overflow-y-auto">
-                      {sendablePets.length === 0 ? (
-                        <p className="text-[10px] text-amber-800 text-center py-2 font-bold">لا توجد Pets غير مجهزة للإرسال.</p>
-                      ) : (
-                        sendablePets.map((inst) => {
-                          const def = PET_DEFINITIONS.find((d) => d.id === inst.petId);
-                          if (!def) return null;
-                          const reqLv = getRequiredLevelForPet(def);
-                          const isLevelLocked = foundFriend.level < reqLv;
-                          const isSelected = !isLevelLocked && selectedPetInstanceId === inst.instanceId;
-                          return (
-                            <button
-                              key={inst.instanceId}
-                              type="button"
-                              disabled={isLevelLocked}
-                              onClick={() => setSelectedPetInstanceId(inst.instanceId)}
-                              className={`w-full rounded-xl p-2 border flex items-center justify-between text-right cursor-pointer ${isLevelLocked ? 'bg-slate-100 opacity-60 cursor-not-allowed' : isSelected ? 'bg-amber-100 border-amber-500' : 'bg-slate-50'}`}
-                            >
-                              <div className="flex items-center gap-2">
-                                <span className="text-base">{def.emoji}</span>
-                                <div className="text-xs font-black text-slate-900">
-                                  {inst.isGolden ? '⭐ ' : ''}{def.nameAr}
-                                </div>
-                              </div>
-                              <span className={`text-[10px] font-black px-2 py-0.5 rounded ${isLevelLocked ? 'bg-rose-100 text-rose-800' : 'text-sky-700'}`}>
-                                {isLevelLocked ? `يحتاج Lv.${reqLv}` : isSelected ? 'مختار ✓' : 'اختيار'}
-                              </span>
-                            </button>
-                          );
-                        })
-                      )}
-                    </div>
-                  )}
 
                   {actionError && <div className="text-rose-600 text-[10px] font-bold">{actionError}</div>}
                   {actionSuccess && <div className="text-emerald-700 text-[10px] font-bold">{actionSuccess}</div>}
 
                   <button
                     type="button"
-                    disabled={sending || (sendMode === 'pet' && !selectedPetInstanceId)}
+                    disabled={sending}
                     onClick={() => void handleSendSubmit()}
                     className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs shadow-sm cursor-pointer disabled:opacity-50 flex items-center justify-center gap-1.5"
                   >
                     {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                    <span>إرسال الآن</span>
+                    <span>إرسال كاش الآن</span>
                   </button>
                 </div>
               )}
@@ -1228,7 +1157,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               )}
                             </div>
                             <div className="text-[10.5px] font-black text-slate-800">
-                              {item.type === 'cash' ? (
+                              {item.type === 'infinity_tab_one' ? (
+                                <span className="text-indigo-800">
+                                  ✨ اشتراك <span dir="ltr">{INFINITY_TAB_ONE_NAME}</span> (+$1,000 + تلقائي + صوت الشات)
+                                </span>
+                              ) : item.type === 'cash' ? (
                                 <span className="text-emerald-700 font-mono">
                                   💵 ${item.cashAmount.toLocaleString()} كاش
                                 </span>
@@ -1506,10 +1439,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <button type="button" onClick={() => setShowSubscription(false)} className="absolute top-3.5 left-3.5 w-8 h-8 flex items-center justify-center rounded-full bg-amber-200 text-amber-950 cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
-              <h4 className="text-sm font-black text-slate-900">اشتراك التكبيس التلقائي</h4>
+              <h4 className="text-sm font-black text-slate-900">
+                اشتراك <span dir="ltr">{INFINITY_TAB_ONE_NAME}</span>
+              </h4>
               <SubscriptionStatusCard
                 autoTapEnabled={gameState.autoTapEnabled}
                 autoTapExpiresAt={gameState.autoTapExpiresAt}
+                infinityTabOneEnabled={gameState.infinityTabOneEnabled}
+                infinityTabOneExpiresAt={gameState.infinityTabOneExpiresAt ?? null}
                 onGoToStore={onGoToStore ? () => { setShowSubscription(false); onClose(); onGoToStore(); } : undefined}
               />
               <button type="button" onClick={() => setShowSubscription(false)} className="w-full py-2.5 rounded-xl bg-slate-900 text-amber-300 font-black text-xs cursor-pointer">

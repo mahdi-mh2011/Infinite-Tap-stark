@@ -41,7 +41,7 @@ import {
   SupportTicketRecord,
   adminFindPlayerByEmail,
   adminFullResetPlayer,
-  adminGiftAutoTapByEmail,
+  adminGiftInfinityTabOneByEmail,
   adminGiftPetByEmail,
   adminGiftPetByUid,
   adminGrantCurrency,
@@ -51,7 +51,7 @@ import {
   adminSubscribeSupportTickets,
   adminResetCurrencyKeepPets,
   adminResetPlayerPets,
-  adminSetAutoTapByUid,
+  adminSetInfinityTabOneByUid,
   adminSetPlayerBan,
   adminUpdateSiteConfig,
   isAdminUser,
@@ -60,6 +60,7 @@ import {
 } from '../utils/cloudSave';
 import { getLevelInfo } from '../utils/level';
 import {
+  INFINITY_TAB_ONE_NAME,
   SubscriptionDurationKey,
   computeExpiryFromDuration,
   getAutoTapSubscriptionInfo,
@@ -118,7 +119,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
   const [quickCash, setQuickCash] = useState('500');
   const [quickPoints, setQuickPoints] = useState('10000');
   const [quickBanReason, setQuickBanReason] = useState('');
-  const [giftDuration, setGiftDuration] = useState<SubscriptionDurationKey>('week');
+  const [giftDuration, setGiftDuration] = useState<SubscriptionDurationKey>('month');
   const [quickPetId, setQuickPetId] = useState<string>('minecraft_steve');
   const [quickPetGolden, setQuickPetGolden] = useState(false);
 
@@ -293,12 +294,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
     }
     setBusyKey(enabled ? 'quick_autotap_on' : 'quick_autotap_off');
     try {
-      let expiresAt: number | null = null;
-      if (enabled) {
-        const existing = await adminFindPlayerByEmail(clean);
-        expiresAt = computeExpiryFromDuration(giftDuration, existing?.autoTapExpiresAt ?? null);
-      }
-      const updated = await adminGiftAutoTapByEmail(clean, enabled, expiresAt);
+      const updated = await adminGiftInfinityTabOneByEmail(clean, enabled, giftDuration);
       if (!updated) {
         showToast('error', 'لم يتم العثور على حساب بهذا البريد الإلكتروني.');
         return;
@@ -311,11 +307,11 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
       showToast(
         'success',
         enabled
-          ? `تم إهداء اشتراك التكبيس التلقائي إلى ${updated.displayName}`
-          : `تم إلغاء اشتراك التكبيس التلقائي عن ${updated.displayName}`
+          ? `تم إهداء اشتراك ${INFINITY_TAB_ONE_NAME} (صوت الشات + تلقائي + $1,000) إلى ${updated.displayName}`
+          : `تم إلغاء اشتراك ${INFINITY_TAB_ONE_NAME} عن ${updated.displayName}`
       );
     } catch {
-      showToast('error', 'تعذر تحديث اشتراك التكبيس التلقائي.');
+      showToast('error', `تعذر تحديث اشتراك ${INFINITY_TAB_ONE_NAME}.`);
     } finally {
       setBusyKey(null);
     }
@@ -385,11 +381,11 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
       showToast(
         'success',
         banned
-          ? `تم حظر اللاعب ${target.displayName} بنجاح.`
-          : `تم فك الحظر عن ${target.displayName} بنجاح.`
+          ? `تم حظر اللاعب ${target.displayName} من الشات (مشاهدة فقط) بنجاح.`
+          : `تم فك حظر الشات عن ${target.displayName} بنجاح.`
       );
     } catch {
-      showToast('error', 'تعذر تحديث حالة الحظر.');
+      showToast('error', 'تعذر تحديث حالة حظر الشات.');
     } finally {
       setBusyKey(null);
     }
@@ -476,17 +472,25 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
   };
 
   const handleToggleAutoTap = async (player: CloudPlayerRecord) => {
-    const next = !player.autoTapEnabled;
-    const expiresAt = next ? computeExpiryFromDuration(giftDuration, player.autoTapExpiresAt) : null;
+    const isCurrentlyActive = Boolean(player.infinityTabOneEnabled || player.autoTapEnabled);
+    const next = !isCurrentlyActive;
+    const baseExpiry = player.infinityTabOneExpiresAt ?? player.autoTapExpiresAt;
+    const expiresAt = next ? computeExpiryFromDuration(giftDuration, baseExpiry) : null;
     setBusyKey(`auto_${player.uid}`);
     try {
-      await adminSetAutoTapByUid(player.uid, next, expiresAt);
-      patchPlayerLocal(player.uid, { autoTapEnabled: next, autoTapExpiresAt: expiresAt });
+      await adminSetInfinityTabOneByUid(player.uid, next, expiresAt, next);
+      patchPlayerLocal(player.uid, {
+        cash: next ? Math.round((player.cash + 1000) * 100) / 100 : player.cash,
+        autoTapEnabled: next,
+        autoTapExpiresAt: expiresAt,
+        infinityTabOneEnabled: next,
+        infinityTabOneExpiresAt: expiresAt,
+      });
       showToast(
         'success',
         next
-          ? `تم تفعيل التكبيس التلقائي لـ ${player.displayName}.`
-          : `تم إلغاء التكبيس التلقائي لـ ${player.displayName}.`
+          ? `تم تفعيل ${INFINITY_TAB_ONE_NAME} لـ ${player.displayName}.`
+          : `تم إلغاء ${INFINITY_TAB_ONE_NAME} عن ${player.displayName}.`
       );
     } catch {
       showToast('error', 'فشل تعديل الاشتراك.');
@@ -503,9 +507,9 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
       patchPlayerLocal(player.uid, { banned: true, banReason: reason });
       setBanEditorUid(null);
       setBanEditorReason('');
-      showToast('success', `تم حظر ${player.displayName}.`);
+      showToast('success', `تم حظر ${player.displayName} من الشات (مشاهدة فقط).`);
     } catch {
-      showToast('error', 'فشل حظر اللاعب.');
+      showToast('error', 'فشل حظر اللاعب من الشات.');
     } finally {
       setBusyKey(null);
     }
@@ -516,9 +520,9 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
     try {
       await adminSetPlayerBan(player.uid, false, '');
       patchPlayerLocal(player.uid, { banned: false, banReason: '' });
-      showToast('success', `تم فك الحظر عن ${player.displayName}.`);
+      showToast('success', `تم فك حظر الشات عن ${player.displayName}.`);
     } catch {
-      showToast('error', 'فشل فك الحظر.');
+      showToast('error', 'فشل فك حظر الشات.');
     } finally {
       setBusyKey(null);
     }
@@ -620,12 +624,8 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
     const byUid = new Map<string, CloudPlayerRecord>();
     for (const p of players) {
       const banDoc = bansMap[p.uid];
-      const effectiveBanned = banDoc ? banDoc.banned : p.banned;
-      const effectiveReason = banDoc?.banned
-        ? banDoc.reason || p.banReason
-        : effectiveBanned
-          ? p.banReason
-          : '';
+      const effectiveBanned = Boolean(banDoc?.banned);
+      const effectiveReason = banDoc?.banned ? banDoc.reason || '' : '';
       byUid.set(p.uid, {
         ...p,
         banned: effectiveBanned,
@@ -1006,7 +1006,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
 
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
             <div className="flex items-center justify-between text-slate-400 text-[11px] font-bold mb-1.5">
-              <span>الحسابات المحظورة</span>
+              <span>محظورو الشات</span>
               <Ban className="w-4 h-4 text-rose-400" />
             </div>
             <div className="text-2xl font-black font-mono text-rose-300">{stats.banned}</div>
@@ -1252,15 +1252,13 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
 
             <div className="md:col-span-2">
               <label className="block text-[11px] font-bold text-slate-400 mb-1">
-                مدة اشتراك التكبيس التلقائي عند الإهداء
+                مدة اشتراك {INFINITY_TAB_ONE_NAME} عند الإهداء (صوت الشات + تلقائي + $1,000)
               </label>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+              <div className="grid grid-cols-2 gap-1.5">
                 {(
                   [
-                    { id: 'week', label: 'أسبوع (500 د.ع)' },
-                    { id: 'month', label: 'شهر (1,500 د.ع)' },
-                    { id: 'quarter', label: '3 أشهر (3,000 د.ع)' },
-                    { id: 'unlimited', label: 'مفتوح' },
+                    { id: 'month', label: 'شهر واحد ($2,000 · 30 يوم)' },
+                    { id: 'unlimited', label: 'مفتوح لا نهائي' },
                   ] as { id: SubscriptionDurationKey; label: string }[]
                 ).map((d) => (
                   <button
@@ -1520,7 +1518,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
                           {player.banned && (
                             <span className="text-[10px] font-black px-2 py-0.5 rounded-lg bg-rose-500/20 text-rose-300 border border-rose-500/40 flex items-center gap-1">
                               <Ban className="w-3 h-3" />
-                              <span>محظور</span>
+                              <span>محظور شات</span>
                             </span>
                           )}
                         </div>

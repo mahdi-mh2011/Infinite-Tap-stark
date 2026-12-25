@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   ArrowRight,
   Check,
@@ -8,17 +8,14 @@ import {
   Loader2,
   Search,
   Send,
-  Sparkles,
   UserCheck,
   UserPlus,
   Users,
   AlertCircle,
   CheckCircle2,
   Clock,
-  Lock,
 } from 'lucide-react';
-import { PET_DEFINITIONS, getRarityLabel, getRequiredLevelForPet } from '../data/pets';
-import { PetInstance } from '../types';
+import { PET_DEFINITIONS } from '../data/pets';
 import {
   FriendTransferRecord,
   StarkPublicProfile,
@@ -26,21 +23,17 @@ import {
   lookupFriendByStarkId,
 } from '../utils/cloudSave';
 import { soundManager } from '../utils/audio';
-import { Pet3DIcon } from './Pet3DIcon';
 
 interface FriendsTabProps {
   isSignedIn: boolean;
   myStarkId: string | null;
   myName: string;
   cash: number;
-  pets: PetInstance[];
-  equippedPetIds: string[];
   incomingTransfers: FriendTransferRecord[];
   sentTransfers: FriendTransferRecord[];
   soundEnabled: boolean;
   onOpenAccount: () => void;
   onSendCash: (friend: StarkPublicProfile, amount: number) => Promise<void>;
-  onSendPet: (friend: StarkPublicProfile, petInstanceId: string) => Promise<void>;
   onManualClaimTransfer: (transferId: string) => Promise<void>;
   onBackToHome: () => void;
 }
@@ -50,14 +43,11 @@ export const FriendsTab: React.FC<FriendsTabProps> = ({
   myStarkId,
   myName,
   cash,
-  pets,
-  equippedPetIds,
   incomingTransfers,
   sentTransfers,
   soundEnabled,
   onOpenAccount,
   onSendCash,
-  onSendPet,
   onManualClaimTransfer,
   onBackToHome,
 }) => {
@@ -66,30 +56,12 @@ export const FriendsTab: React.FC<FriendsTabProps> = ({
   const [lookupError, setLookupError] = useState<string | null>(null);
   const [foundFriend, setFoundFriend] = useState<StarkPublicProfile | null>(null);
 
-  const [sendMode, setSendMode] = useState<'cash' | 'pet'>('cash');
   const [cashInput, setCashInput] = useState('50');
-  const [selectedPetInstanceId, setSelectedPetInstanceId] = useState<string>('');
   const [sending, setSending] = useState(false);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [copiedMyId, setCopiedMyId] = useState(false);
   const [claimingId, setClaimingId] = useState<string | null>(null);
-
-  const sendablePets = pets.filter((p) => !equippedPetIds.includes(p.instanceId));
-
-  useEffect(() => {
-    if (selectedPetInstanceId && !sendablePets.some((p) => p.instanceId === selectedPetInstanceId)) {
-      setSelectedPetInstanceId('');
-      return;
-    }
-    if (selectedPetInstanceId && foundFriend) {
-      const sel = sendablePets.find((p) => p.instanceId === selectedPetInstanceId);
-      const selDef = sel ? PET_DEFINITIONS.find((d) => d.id === sel.petId) : null;
-      if (selDef && foundFriend.level < getRequiredLevelForPet(selDef)) {
-        setSelectedPetInstanceId('');
-      }
-    }
-  }, [sendablePets, selectedPetInstanceId, foundFriend]);
 
   const handleCopyMyId = async () => {
     if (!myStarkId) return;
@@ -163,54 +135,24 @@ export const FriendsTab: React.FC<FriendsTabProps> = ({
     setActionError(null);
     setActionSuccess(null);
 
-    if (sendMode === 'cash') {
-      const parsed = Math.floor(Number(cashInput) || 0);
-      if (parsed < 1) {
-        setActionError('أدخل مبلغاً لا يقل عن $1.');
-        return;
-      }
-      if (cash < parsed) {
-        setActionError('رصيد الكاش لديك غير كافٍ.');
-        return;
-      }
-      setSending(true);
-      try {
-        await onSendCash(foundFriend, parsed);
-        soundManager.playExchange(soundEnabled);
-        setActionSuccess(
-          `تم إرسال $${parsed.toLocaleString()} بنجاح إلى ${foundFriend.displayName} (#${foundFriend.starkId}) ✓`
-        );
-      } catch (err) {
-        setActionError(err instanceof Error ? err.message : 'تعذر إرسال الفلوس الآن.');
-      } finally {
-        setSending(false);
-      }
+    const parsed = Math.floor(Number(cashInput) || 0);
+    if (parsed < 1) {
+      setActionError('أدخل مبلغاً لا يقل عن $1.');
       return;
     }
-
-    if (!selectedPetInstanceId) {
-      setActionError('اختر Pet لإرساله من القائمة.');
+    if (cash < parsed) {
+      setActionError('رصيد الكاش لديك غير كافٍ.');
       return;
-    }
-    const targetPet = sendablePets.find((p) => p.instanceId === selectedPetInstanceId);
-    const targetDef = targetPet ? PET_DEFINITIONS.find((d) => d.id === targetPet.petId) : null;
-    if (targetDef) {
-      const reqLv = getRequiredLevelForPet(targetDef);
-      if (foundFriend.level < reqLv) {
-        setActionError(`ميصير! مستوى صديقك (Lv.${foundFriend.level}) لا يكفي — يحتاج Lv.${reqLv}.`);
-        return;
-      }
     }
     setSending(true);
     try {
-      await onSendPet(foundFriend, selectedPetInstanceId);
+      await onSendCash(foundFriend, parsed);
       soundManager.playExchange(soundEnabled);
-      setSelectedPetInstanceId('');
       setActionSuccess(
-        `تم إرسال ${targetDef?.nameAr || 'Pet'} بنجاح إلى ${foundFriend.displayName} (#${foundFriend.starkId}) ✓`
+        `تم إرسال $${parsed.toLocaleString()} بنجاح إلى ${foundFriend.displayName} (#${foundFriend.starkId}) ✓`
       );
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'تعذر إرسال الـ Pet الآن.');
+      setActionError(err instanceof Error ? err.message : 'تعذر إرسال الفلوس الآن.');
     } finally {
       setSending(false);
     }
@@ -249,7 +191,7 @@ export const FriendsTab: React.FC<FriendsTabProps> = ({
           <div>
             <h2 className="text-sm font-black text-slate-900">أنشئ STARK ID الخاص بك</h2>
             <p className="text-[11px] font-bold text-slate-600 mt-1 leading-relaxed">
-              للحصول على رقم STARK ID مكون من 6 أرقام وإرسال الفلوس والـ Pets لأصدقائك، سجّل الدخول أو أنشئ STARK ID الآن.
+              للحصول على رقم STARK ID مكون من 6 أرقام وإرسال الفلوس لأصدقائك أو دعوتهم للكلان، سجّل الدخول أو أنشئ STARK ID الآن.
             </p>
           </div>
           <button
@@ -382,154 +324,32 @@ export const FriendsTab: React.FC<FriendsTabProps> = ({
             </span>
           </div>
 
-          {/* Switcher: Cash vs Pet */}
-          <div className="grid grid-cols-2 gap-1.5 bg-amber-50 border border-amber-200 p-1 rounded-2xl">
-            <button
-              type="button"
-              onClick={() => {
-                soundManager.playClick(soundEnabled);
-                setSendMode('cash');
-                setActionError(null);
-              }}
-              className={`min-h-[38px] rounded-xl text-[11px] font-black flex items-center justify-center gap-1 transition cursor-pointer ${
-                sendMode === 'cash'
-                  ? 'bg-emerald-600 text-white shadow-sm'
-                  : 'text-slate-700 hover:bg-white'
-              }`}
-            >
-              <DollarSign className="w-3.5 h-3.5" />
-              <span>إرسال فلوس ($)</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                soundManager.playClick(soundEnabled);
-                setSendMode('pet');
-                setActionError(null);
-              }}
-              className={`min-h-[38px] rounded-xl text-[11px] font-black flex items-center justify-center gap-1 transition cursor-pointer ${
-                sendMode === 'pet'
-                  ? 'bg-amber-500 text-slate-950 shadow-sm'
-                  : 'text-slate-700 hover:bg-white'
-              }`}
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>إرسال Pet ({sendablePets.length})</span>
-            </button>
+          <div className="space-y-2.5">
+            <div className="relative">
+              <DollarSign className="w-4 h-4 text-emerald-600 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="number"
+                min={1}
+                max={Math.floor(cash)}
+                value={cashInput}
+                onChange={(e) => setCashInput(e.target.value)}
+                placeholder="أدخل المبلغ بالدولار"
+                className="w-full bg-emerald-50 border-2 border-emerald-300 focus:border-emerald-500 rounded-2xl pr-9 pl-3 py-2 text-sm font-mono font-black text-slate-900 outline-none tabular-nums"
+              />
+            </div>
+            <div className="grid grid-cols-4 gap-1.5">
+              {[10, 50, 100, 500].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => setCashInput(String(preset))}
+                  className="py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-800 text-[11px] font-mono font-black cursor-pointer active:scale-95"
+                >
+                  ${preset}
+                </button>
+              ))}
+            </div>
           </div>
-
-          {sendMode === 'cash' ? (
-            <div className="space-y-2.5">
-              <div className="relative">
-                <DollarSign className="w-4 h-4 text-emerald-600 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="number"
-                  min={1}
-                  max={Math.floor(cash)}
-                  value={cashInput}
-                  onChange={(e) => setCashInput(e.target.value)}
-                  placeholder="أدخل المبلغ بالدولار"
-                  className="w-full bg-emerald-50 border-2 border-emerald-300 focus:border-emerald-500 rounded-2xl pr-9 pl-3 py-2 text-sm font-mono font-black text-slate-900 outline-none tabular-nums"
-                />
-              </div>
-              <div className="grid grid-cols-4 gap-1.5">
-                {[10, 50, 100, 500].map((preset) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    onClick={() => setCashInput(String(preset))}
-                    className="py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-800 text-[11px] font-mono font-black cursor-pointer active:scale-95"
-                  >
-                    ${preset}
-                  </button>
-                ))}
-              </div>
-            </div>
-          ) : (
-            <div className="space-y-2">
-              <div className="bg-sky-50 border border-sky-200 rounded-xl px-2.5 py-1.5 text-[10.5px] font-bold text-sky-900 flex items-center justify-between gap-2">
-                <span>إرسال الـ Pets حسب مستوى صديقك</span>
-                <span className="font-mono font-black text-sky-700">Lv.{foundFriend.level}</span>
-              </div>
-
-              {sendablePets.length === 0 ? (
-                <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-center text-[11px] font-bold text-amber-900">
-                  لا توجد Pets غير مجهزة للإرسال. انزع التجهيز من صفحة Pets أولاً أو اشترِ بيضة جديدة.
-                </div>
-              ) : (
-                <div className="max-h-48 overflow-y-auto space-y-1.5 pr-0.5">
-                  {sendablePets.map((inst) => {
-                    const def = PET_DEFINITIONS.find((d) => d.id === inst.petId);
-                    if (!def) return null;
-                    const reqLv = getRequiredLevelForPet(def);
-                    const isLevelLocked = foundFriend.level < reqLv;
-                    const isSelected = !isLevelLocked && selectedPetInstanceId === inst.instanceId;
-                    const rarity = getRarityLabel(def.rarity);
-                    const mult = inst.isGolden ? def.tapMultiplier * 3 : def.tapMultiplier;
-                    return (
-                      <button
-                        key={inst.instanceId}
-                        type="button"
-                        disabled={isLevelLocked}
-                        onClick={() => {
-                          if (isLevelLocked) return;
-                          soundManager.playClick(soundEnabled);
-                          setSelectedPetInstanceId(inst.instanceId);
-                          setActionError(null);
-                        }}
-                        className={`w-full rounded-2xl p-2 border-2 flex items-center justify-between gap-2 text-right transition ${
-                          isLevelLocked
-                            ? 'bg-slate-100 border-slate-200 opacity-65 cursor-not-allowed'
-                            : isSelected
-                              ? 'bg-amber-100 border-amber-500 shadow-sm cursor-pointer'
-                              : 'bg-slate-50 border-slate-200 hover:bg-amber-50 cursor-pointer'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <div className={`w-9 h-9 rounded-xl ${rarity.bg} border flex items-center justify-center shrink-0`}>
-                            <Pet3DIcon fluent3dUrl={def.fluent3dUrl} emoji={def.emoji} className="w-6 h-6" />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="text-xs font-black text-slate-900 truncate">
-                              {inst.isGolden ? '⭐ ' : ''}
-                              {def.nameAr}
-                            </div>
-                            <div className="text-[10px] font-mono font-bold text-amber-800 flex items-center gap-1.5">
-                              <span>×{mult} نقر</span>
-                              <span className="text-slate-400">·</span>
-                              <span className={isLevelLocked ? 'text-rose-600 font-black' : 'text-sky-700'}>
-                                Lv.{reqLv}+
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-                        <span
-                          className={`text-[10px] font-black px-2 py-1 rounded-xl shrink-0 flex items-center gap-1 ${
-                            isLevelLocked
-                              ? 'bg-rose-100 text-rose-800 border border-rose-200'
-                              : isSelected
-                                ? 'bg-amber-500 text-slate-950'
-                                : 'bg-white text-slate-600 border border-slate-200'
-                          }`}
-                        >
-                          {isLevelLocked ? (
-                            <>
-                              <Lock className="w-3 h-3" />
-                              <span>Lv.{reqLv}</span>
-                            </>
-                          ) : isSelected ? (
-                            'مختار ✓'
-                          ) : (
-                            'اختيار'
-                          )}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
 
           {actionError && (
             <div className="bg-rose-50 border border-rose-300 rounded-2xl px-3 py-2 text-[11px] font-bold text-rose-800 flex items-center gap-1.5">
@@ -547,7 +367,7 @@ export const FriendsTab: React.FC<FriendsTabProps> = ({
 
           <button
             type="button"
-            disabled={sending || (sendMode === 'pet' && !selectedPetInstanceId)}
+            disabled={sending}
             onClick={() => void handleSendSubmit()}
             className="w-full min-h-[44px] py-2.5 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 text-white font-black text-xs shadow-sm flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 active:scale-[0.98]"
           >
@@ -555,9 +375,7 @@ export const FriendsTab: React.FC<FriendsTabProps> = ({
             <span>
               {sending
                 ? 'جاري الإرسال...'
-                : sendMode === 'cash'
-                ? `إرسال $${Math.max(0, Math.floor(Number(cashInput) || 0)).toLocaleString()} إلى ${foundFriend.displayName}`
-                : `إرسال الـ Pet إلى ${foundFriend.displayName}`}
+                : `إرسال $${Math.max(0, Math.floor(Number(cashInput) || 0)).toLocaleString()} إلى ${foundFriend.displayName}`}
             </span>
           </button>
         </div>
@@ -599,9 +417,11 @@ export const FriendsTab: React.FC<FriendsTabProps> = ({
                         {peerName} (#{peerId})
                       </div>
                       <div className="text-[10.5px] font-bold text-slate-600 mt-0.5">
-                        {item.type === 'cash'
-                          ? `كاش: $${item.cashAmount.toLocaleString()}`
-                          : `Pet: ${item.pet?.isGolden ? '⭐ ' : ''}${petDef?.nameAr || item.pet?.petId || 'Pet'}`}
+                        {item.type === 'infinity_tab_one'
+                          ? '✨ اشتراك Infinity Tab One (+$1,000 + تلقائي + صوت الشات)'
+                          : item.type === 'cash'
+                            ? `كاش: $${item.cashAmount.toLocaleString()}`
+                            : `Pet: ${item.pet?.isGolden ? '⭐ ' : ''}${petDef?.nameAr || item.pet?.petId || 'Pet'}`}
                       </div>
                     </div>
 

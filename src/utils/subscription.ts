@@ -119,3 +119,41 @@ export function getAutoTapSubscriptionInfo(
     expiryDateLabel,
   };
 }
+
+export const INFINITY_TAB_ONE_NAME = 'Infinity Tab One';
+export const INFINITY_TAB_ONE_CASH_BONUS = 1000;
+export const INFINITY_TAB_ONE_PRICE_CASH = 2000;
+
+export interface InfinityTabOnePlan {
+  id: Exclude<SubscriptionDurationKey, 'unlimited'>;
+  label: string;
+  durationLabel: string;
+  priceCash: number;
+  netCostCash: number;
+  badge?: string;
+}
+
+export const INFINITY_TAB_ONE_PLANS: InfinityTabOnePlan[] = [
+  {
+    id: 'month',
+    label: 'شهر واحد',
+    durationLabel: '30 يوم',
+    priceCash: INFINITY_TAB_ONE_PRICE_CASH,
+    netCostCash: INFINITY_TAB_ONE_PRICE_CASH - INFINITY_TAB_ONE_CASH_BONUS,
+    badge: 'الباقة الشهرية',
+  },
+];
+
+export function getInfinityTabOnePlanPriceCash(duration: SubscriptionDurationKey): number {
+  if (duration === 'unlimited') return 0;
+  return INFINITY_TAB_ONE_PRICE_CASH;
+}
+
+export function getInfinityTabOneStatus(
+  infinityTabOneEnabled: boolean | undefined,
+  infinityTabOneExpiresAt: number | null | undefined,
+  nowMs: number = Date.now()
+): AutoTapSubscriptionInfo {
+  return getAutoTapSubscriptionInfo(infinityTabOneEnabled, infinityTabOneExpiresAt, nowMs);
+}
+

@@ -1,11 +1,19 @@
-export type PetRarity = 'common' | 'rare' | 'epic' | 'mythic' | 'minecraft' | 'christmas';
+export type PetRarity =
+  | 'common'
+  | 'rare'
+  | 'epic'
+  | 'mythic'
+  | 'minecraft'
+  | 'minecraft_pro'
+  | 'anime'
+  | 'christmas';
 
 export interface PetDefinition {
   id: string;
   nameAr: string;
   nameEn: string;
   rarity: PetRarity;
-  tapMultiplier: number; // e.g. 1.2 to 80.0
+  tapMultiplier: number; // e.g. 1.2 to 250.0
   cpsBonus: number;
   description: string;
   emoji: string;
@@ -21,7 +29,7 @@ export interface PetInstance {
 }
 
 export interface EggTier {
-  id: 'common' | 'rare' | 'epic' | 'mythic' | 'minecraft' | 'christmas';
+  id: PetRarity;
   nameAr: string;
   nameEn: string;
   priceCash: number;
@@ -37,6 +45,8 @@ export interface EggTier {
     epic: number;
     mythic: number;
     minecraft?: number;
+    minecraft_pro?: number;
+    anime?: number;
     christmas?: number;
   };
 }
@@ -66,8 +76,12 @@ export interface PlayerStats {
   cash: number;
   pets: PetInstance[];
   equippedPetIds: string[]; // up to 4 instance IDs (unlocked by player level)
-  autoTapEnabled?: boolean; // granted exclusively by verified admin
-  autoTapExpiresAt?: number | null; // optional expiry ms timestamp (admin-only)
+  autoTapEnabled?: boolean; // granted by admin or Infinity Tab One subscription
+  autoTapExpiresAt?: number | null; // optional expiry ms timestamp
+  infinityTabOneEnabled?: boolean; // Infinity Tab One (Chat Voice + Auto-Tap + $1,000)
+  infinityTabOneExpiresAt?: number | null; // expiry ms timestamp (null = unlimited admin-only)
+  clanId?: string | null; // Joined Clash/Hay Day-style Clan ID
+  clanName?: string | null; // Cached Clan name for display
   banned?: boolean; // set exclusively by verified admin
   banReason?: string;
   quests: QuestItem[];

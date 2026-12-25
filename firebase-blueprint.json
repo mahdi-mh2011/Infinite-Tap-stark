@@ -68,7 +68,38 @@
         },
         "autoTapExpiresAt": {
           "type": ["number", "null"],
-          "description": "Optional Unix timestamp (ms) when the Auto-Tap subscription expires (admin-only)."
+          "description": "Optional Unix timestamp (ms) when the Auto-Tap subscription expires."
+        },
+        "infinityTabOneEnabled": {
+          "type": "boolean",
+          "description": "Whether the player has an active Infinity Tab One subscription (Chat Voice + Auto-Tap + $1,000 bonus)."
+        },
+        "infinityTabOneExpiresAt": {
+          "type": ["number", "null"],
+          "description": "Unix timestamp (ms) when Infinity Tab One expires (null only when granted unlimited by verified admin)."
+        },
+        "lastClaimedTransferId": {
+          "type": ["string", "null"],
+          "description": "Latest claimed FriendTransfer ID verified atomically during subscription gift claim.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "lastMarketPayoutId": {
+          "type": ["string", "null"],
+          "description": "Latest claimed MarketListing ID verified atomically during seller payout claim.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "clanId": {
+          "type": ["string", "null"],
+          "description": "ID of the Clash/Hay Day-style Clan the player currently belongs to (null if not in a clan).",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "clanName": {
+          "type": ["string", "null"],
+          "description": "Name of the player's current Clan (null if not in a clan).",
+          "maxLength": 30
         },
         "banned": {
           "type": "boolean",
@@ -148,7 +179,7 @@
     },
     "FriendTransfer": {
       "title": "FriendTransfer",
-      "description": "Atomic player-to-player cash or pet gift sent by 4-digit STARK ID.",
+      "description": "Atomic player-to-player cash or Infinity Tab One subscription gift sent by 6-digit STARK ID (pet gifts retired in favor of Pet Market).",
       "type": "object",
       "properties": {
         "senderUid": {
@@ -191,16 +222,21 @@
         },
         "type": {
           "type": "string",
-          "enum": ["cash", "pet"],
-          "description": "Whether the transfer contains cash or a pet."
+          "enum": ["cash", "pet", "infinity_tab_one"],
+          "description": "Whether the transfer contains cash, a pet, or an Infinity Tab One friend subscription."
         },
         "cashAmount": {
           "type": "number",
-          "description": "Dollar amount sent when type is cash (0 when type is pet)."
+          "description": "Dollar amount sent when type is cash or Infinity Tab One bonus ($1,000)."
         },
         "pet": {
           "type": ["object", "null"],
-          "description": "Transferred pet instance when type is pet (null when type is cash)."
+          "description": "Transferred pet instance when type is pet (null otherwise)."
+        },
+        "subscriptionDuration": {
+          "type": "string",
+          "enum": ["week", "month", "quarter", "unlimited"],
+          "description": "Duration tier when type is infinity_tab_one."
         },
         "status": {
           "type": "string",
@@ -528,32 +564,38 @@
         },
         "banned": {
           "type": "boolean",
-          "description": "Whether the player is currently locked out of the entire game."
+          "description": "Whether the player is currently muted from sending chat messages (watch-only; game remains fully playable)."
+        },
+        "warnings": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Strike count before chat mute (1 = first warning, still allowed to send; 2+ = chat banned, watch-only)."
         },
         "reason": {
           "type": "string",
-          "description": "Arabic reason shown on the locked ban screen.",
+          "description": "Arabic reason shown on the chat warning or watch-only banner.",
           "maxLength": 200
         },
         "source": {
           "type": "string",
           "enum": ["admin", "magic_ai"],
-          "description": "Whether the ban was issued by admin or automatically by Magic AI moderation."
+          "description": "Whether the warning/ban was issued by admin or automatically by Magic AI moderation."
         },
         "offendingMessage": {
           "type": "string",
-          "description": "Optional flagged message excerpt visible to admin and the banned owner.",
+          "description": "Optional flagged message excerpt visible to admin and the owner.",
           "maxLength": 300
         },
         "bannedAt": {
           "type": "string",
           "format": "date-time",
-          "description": "Server timestamp when the ban was applied."
+          "description": "Server timestamp when the latest strike/ban record was created or escalated."
         },
         "updatedAt": {
           "type": "string",
           "format": "date-time",
-          "description": "Server timestamp of the latest ban or unban update."
+          "description": "Server timestamp of the latest warning, ban, or unban update."
         }
       },
       "required": [
@@ -563,6 +605,346 @@
         "source",
         "bannedAt",
         "updatedAt"
+      ]
+    },
+    "Clan": {
+      "title": "Clan",
+      "description": "Clash of Clans / Hay Day-style player clan with emblem shield, tag, join requirements, and up to 50 members.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 30
+        },
+        "nameLower": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 30
+        },
+        "tag": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 8,
+          "pattern": "^[A-Z0-9]+$"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "emblemId": {
+          "type": "string",
+          "enum": ["shield", "crown", "flame", "sword", "gem", "star", "bolt", "trophy"]
+        },
+        "emblemColor": {
+          "type": "string",
+          "enum": ["amber", "sky", "emerald", "rose", "violet", "slate"]
+        },
+        "joinType": {
+          "type": "string",
+          "enum": ["open", "closed"]
+        },
+        "minLevel": {
+          "type": "number"
+        },
+        "leaderUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "leaderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "memberCount": {
+          "type": "number"
+        },
+        "maxMembers": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "nameLower",
+        "tag",
+        "description",
+        "emblemId",
+        "emblemColor",
+        "joinType",
+        "minLevel",
+        "leaderUid",
+        "leaderName",
+        "memberCount",
+        "maxMembers",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ClanMember": {
+      "title": "ClanMember",
+      "description": "Member roster entry inside /clans/{clanId}/members/{memberUid}.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "clanId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "level": {
+          "type": "number"
+        },
+        "totalPointsEarned": {
+          "type": "number"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["leader", "coleader", "member"]
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "clanId",
+        "displayName",
+        "level",
+        "totalPointsEarned",
+        "role",
+        "joinedAt",
+        "updatedAt"
+      ]
+    },
+    "ClanMessage": {
+      "title": "ClanMessage",
+      "description": "Private real-time clan chat message inside /clans/{clanId}/messages/{messageId}.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "clanId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "senderLevel": {
+          "type": "number"
+        },
+        "senderRole": {
+          "type": "string",
+          "enum": ["leader", "coleader", "member"]
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["chat", "system"]
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "clanId",
+        "senderName",
+        "senderLevel",
+        "senderRole",
+        "kind",
+        "text",
+        "createdAt"
+      ]
+    },
+    "ClanInvite": {
+      "title": "ClanInvite",
+      "description": "Direct invitation sent from a clan member to a friend by UID/STARK ID.",
+      "type": "object",
+      "properties": {
+        "clanId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "clanName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 30
+        },
+        "clanTag": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 8,
+          "pattern": "^[A-Z0-9]+$"
+        },
+        "emblemId": {
+          "type": "string",
+          "enum": ["shield", "crown", "flame", "sword", "gem", "star", "bolt", "trophy"]
+        },
+        "emblemColor": {
+          "type": "string",
+          "enum": ["amber", "sky", "emerald", "rose", "violet", "slate"]
+        },
+        "inviterUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "inviterName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "inviteeUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "inviteeStarkId": {
+          "type": "string",
+          "maxLength": 6,
+          "pattern": "^([0-9]{6})?$"
+        },
+        "inviteeName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "accepted", "declined"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "clanId",
+        "clanName",
+        "clanTag",
+        "emblemId",
+        "emblemColor",
+        "inviterUid",
+        "inviterName",
+        "inviteeUid",
+        "inviteeStarkId",
+        "inviteeName",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MarketListing": {
+      "title": "MarketListing",
+      "description": "Player-to-player global Pet Marketplace listing where any player can buy or sell pets for cash.",
+      "type": "object",
+      "properties": {
+        "sellerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sellerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "sellerStarkId": {
+          "type": "string",
+          "maxLength": 6,
+          "pattern": "^([0-9]{6})?$"
+        },
+        "pet": {
+          "type": "object",
+          "description": "Listed Pet instance held in escrow until sold or cancelled."
+        },
+        "priceCash": {
+          "type": "number",
+          "description": "Asking price in cash dollars ($1 to $100,000,000)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "sold", "cancelled"]
+        },
+        "buyerUid": {
+          "type": ["string", "null"],
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "buyerName": {
+          "type": ["string", "null"],
+          "maxLength": 50
+        },
+        "payoutClaimed": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "soldAt": {
+          "type": ["string", "null"],
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "sellerUid",
+        "sellerName",
+        "sellerStarkId",
+        "pet",
+        "priceCash",
+        "status",
+        "buyerUid",
+        "buyerName",
+        "payoutClaimed",
+        "createdAt",
+        "soldAt"
       ]
     }
   },
@@ -577,7 +959,7 @@
       "schema": {
         "$ref": "#/entities/StarkDirectoryEntry"
       },
-      "description": "Public 4-digit STARK ID directory (only displayName and starkId exposed on direct lookup)."
+      "description": "Public non-PII 6-digit STARK ID directory (only displayName, level, and starkId exposed on direct lookup)."
     },
     "/transfers/{transferId}": {
       "schema": {
@@ -613,13 +995,43 @@
       "schema": {
         "$ref": "#/entities/ChatMessage"
       },
-      "description": "Real-time global chat messages on the Home screen moderated by Magic AI and STARK admin."
+      "description": "Real-time global chat messages moderated silently and by STARK admin."
     },
     "/bans/{uid}": {
       "schema": {
         "$ref": "#/entities/PlayerBan"
       },
-      "description": "Hard game ban records readable by owner and verified admin; unbanning restricted strictly to verified admin jafarmhmd04@gmail.com."
+      "description": "Chat-only warning and watch-only mute records readable by owner and verified admin; unbanning/resetting restricted strictly to verified admin jafarmhmd04@gmail.com."
+    },
+    "/clans/{clanId}": {
+      "schema": {
+        "$ref": "#/entities/Clan"
+      },
+      "description": "Publicly browsable non-PII Clan metadata documents (Clash/Hay Day style)."
+    },
+    "/clans/{clanId}/members/{memberUid}": {
+      "schema": {
+        "$ref": "#/entities/ClanMember"
+      },
+      "description": "Clan member roster subcollection gated by parent clan existence."
+    },
+    "/clans/{clanId}/messages/{messageId}": {
+      "schema": {
+        "$ref": "#/entities/ClanMessage"
+      },
+      "description": "Clan-member-only real-time chat stream inside /clans/{clanId}/messages."
+    },
+    "/clanInvites/{inviteId}": {
+      "schema": {
+        "$ref": "#/entities/ClanInvite"
+      },
+      "description": "Direct friend invitations to join a specific clan."
+    },
+    "/marketListings/{listingId}": {
+      "schema": {
+        "$ref": "#/entities/MarketListing"
+      },
+      "description": "Global player-to-player Pet Marketplace listings open to all players."
     }
   }
 }

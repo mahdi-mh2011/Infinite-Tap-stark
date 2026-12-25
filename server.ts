@@ -41,6 +41,40 @@ function getGeminiClient(): GoogleGenAI | null {
   });
 }
 
+// Module-scope client on v1beta required for gemini-3.8-flash-lite-tts (SDK 3.0+ defaults to v1)
+const audioApiKey = process.env.GEMINI_API_KEY?.trim();
+const audioAi =
+  audioApiKey && audioApiKey !== 'MY_GEMINI_API_KEY'
+    ? new GoogleGenAI({
+        apiKey: audioApiKey,
+        apiVersion: 'v1beta',
+        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+      })
+    : null;
+
+const TTS_WINDOW_MS = 60_000;
+const TTS_MAX_PER_WINDOW = 25;
+const ttsHitsByIp = new Map<string, number[]>();
+
+function isTtsRateLimited(ip: string): boolean {
+  const now = Date.now();
+  const prev = (ttsHitsByIp.get(ip) || []).filter((t) => now - t < TTS_WINDOW_MS);
+  if (prev.length >= TTS_MAX_PER_WINDOW) {
+    ttsHitsByIp.set(ip, prev);
+    return true;
+  }
+  prev.push(now);
+  ttsHitsByIp.set(ip, prev);
+  if (ttsHitsByIp.size > 500) {
+    for (const [k, times] of ttsHitsByIp.entries()) {
+      if (times.every((t) => now - t >= TTS_WINDOW_MS)) {
+        ttsHitsByIp.delete(k);
+      }
+    }
+  }
+  return false;
+}
+
 interface HistoryTurn {
   sender: 'user' | 'ai' | 'admin';
   text: string;
@@ -474,11 +508,13 @@ async function startServer() {
 
   const MAGIC_AI_ADMIN_CMD_INSTRUCTION = `
 أنت مساعد الإدارة الذكي "Magic AI" الخاص بمالك لعبة Infinite Tap (شركة STARK) فقط (jafarmhmd04@gmail.com).
-مهمتك: فهم أوامر الإداري باللغة العربية (بما فيها اللهجة العراقية) أو الإنجليزية وتحويلها إلى أمر منظم JSON بدقة:
+مهمتك: فهم أوامر الإداري باللغة العربية (بما فيها اللهجة العراقية) أو الإنجليزية وتحويلها إلى أمر منظم JSON بدقة.
+ملاحظة مهمة: الحظر في هذه اللعبة هو **حظر من الكتابة في الشات فقط (مشاهدة فقط)** وليس حظراً من الحساب أو اللعبة.
 
 الأنواع المتاحة لحقل action:
-- "ban": إذا طلب الإداري حظر أو طرد أو إيقاف لاعب (مثل: "احظر فلان"، "حظر a@gmail.com"، "ban 123456"، "احظر اخر مرسل"). استخرج الاسم أو الإيميل أو رقم STARK ID (6 أرقام) في target، وإذا قال "آخر مرسل" أو "اخر واحد" اجعل target يساوي "__LAST_SENDER__". اكتب السبب في reason (أو "مخالفة قوانين الشات" إذا لم يذكر سبباً).
-- "unban": إذا طلب الإداري فتح الحظر أو فك الحظر عن لاعب (مثل: "افتح الحظر عن فلان"، "فك حظر a@gmail.com"، "unban 123456"، "افتح الحظر عن الكل" -> اجعل target يساوي "__ALL__").
+- "ban": إذا طلب الإداري حظر أو كتم لاعب من الشات (مثل: "احظر فلان"، "اكتم فلان"، "ban 123456"، "احظر اخر مرسل"). استخرج الاسم أو الإيميل أو رقم STARK ID (6 أرقام) في target، وإذا قال "آخر مرسل" أو "اخر واحد" اجعل target يساوي "__LAST_SENDER__". اكتب السبب في reason (أو "مخالفة قوانين الشات" إذا لم يذكر سبباً).
+- "warn": إذا طلب الإداري إعطاء تحذير للاعب في الشات فقط (مثل: "حذر فلان"، "اعطي تحذير لفلان"، "warn ahmed").
+- "unban": إذا طلب الإداري فتح الحظر أو فك الكتم عن لاعب (مثل: "افتح الحظر عن فلان"، "فك حظر a@gmail.com"، "unban 123456"، "افتح الحظر عن الكل" -> اجعل target يساوي "__ALL__").
 - "list_bans": إذا سأل عن المحظورين أو طلب عرض قائمة المحظورين.
 - "list_players": إذا طلب عرض قائمة اللاعبين المسجلين.
 - "delete_last_message": إذا طلب حذف آخر رسالة في الشات.
@@ -545,7 +581,7 @@ async function startServer() {
             properties: {
               action: {
                 type: 'string',
-                enum: ['ban', 'unban', 'list_bans', 'list_players', 'delete_last_message', 'reply'],
+                enum: ['ban', 'warn', 'unban', 'list_bans', 'list_players', 'delete_last_message', 'reply'],
               },
               target: {
                 type: 'string',
@@ -553,7 +589,7 @@ async function startServer() {
               },
               reason: {
                 type: 'string',
-                description: 'Short Arabic ban reason if action is ban, otherwise empty string.',
+                description: 'Short Arabic ban/warning reason if action is ban or warn, otherwise empty string.',
               },
               reply: {
                 type: 'string',
@@ -575,6 +611,7 @@ async function startServer() {
 
       const validActions = new Set([
         'ban',
+        'warn',
         'unban',
         'list_bans',
         'list_players',
@@ -600,6 +637,92 @@ async function startServer() {
       console.error('Magic AI admin command error:', errObj?.message || error);
       res.status(503).json({
         error: 'تعذر تحليل الأمر بواسطة Magic AI الآن. حاول مرة أخرى.',
+      });
+    }
+  });
+
+  // High-clarity on-demand TTS for chat messages (triggered ONLY when user clicks the speaker button)
+  app.post('/api/chat-tts', async (req: Request, res: Response) => {
+    try {
+      const clientIp =
+        (typeof req.headers['x-forwarded-for'] === 'string'
+          ? req.headers['x-forwarded-for'].split(',')[0].trim()
+          : '') ||
+        req.socket.remoteAddress ||
+        'local';
+      if (isTtsRateLimited(clientIp)) {
+        res.status(429).json({
+          error: 'الرجاء الانتظار لحظات قبل تشغيل رسائل صوتية جديدة.',
+        });
+        return;
+      }
+
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
+        text?: unknown;
+        senderName?: unknown;
+      };
+      const rawText = typeof body.text === 'string' ? body.text.trim().slice(0, 300) : '';
+      if (!rawText) {
+        res.status(400).json({ error: 'لا يوجد نص لقراءته.' });
+        return;
+      }
+
+      if (!audioAi) {
+        res.status(503).json({
+          code: 'MISSING_API_KEY',
+          error: 'خدمة الصوت الواضح غير مفعّلة حالياً.',
+        });
+        return;
+      }
+
+      const cleanSender =
+        typeof body.senderName === 'string'
+          ? body.senderName.trim().replace(/[^\p{L}\p{N}\s._-]/gu, '').slice(0, 32)
+          : '';
+      const speakLine = cleanSender ? `${cleanSender}: ${rawText}` : rawText;
+
+      const interaction = await audioAi.interactions.create({
+        model: 'gemini-3.8-flash-lite-tts',
+        input: [
+          {
+            type: 'text',
+            text: speakLine,
+            annotations: [
+              {
+                type: 'speech_metadata',
+                style: 'Crystal clear, natural, warm, articulate voice, easy to understand',
+              },
+            ],
+          },
+        ],
+        response_format: { type: 'audio' },
+        generation_config: {
+          speech_config: [
+            {
+              voice: 'Kore',
+            },
+          ],
+        },
+        store: false,
+      });
+
+      const audio = interaction.output_audio;
+      if (!audio?.data) {
+        res.status(502).json({
+          error: 'تعذر توليد الصوت الآن. حاول مرة أخرى.',
+        });
+        return;
+      }
+
+      res.json({
+        audioBase64: audio.data,
+        mimeType: audio.mime_type || 'audio/wav',
+      });
+    } catch (error: unknown) {
+      const errObj = error as { status?: number; message?: string };
+      console.error('Chat TTS error:', errObj?.message || error);
+      res.status(503).json({
+        error: 'تعذر تشغيل الصوت الواضح حالياً.',
       });
     }
   });

@@ -88,7 +88,14 @@ const RARITY_THEMES: Record<VaultRarityKey, RarityTheme> = {
 };
 
 function resolveVaultRarity(pet: PetDefinition): VaultRarityKey {
-  if (pet.rarity === 'mythic' || pet.rarity === 'minecraft') return 'mythic';
+  if (
+    pet.rarity === 'mythic' ||
+    pet.rarity === 'minecraft' ||
+    pet.rarity === 'minecraft_pro' ||
+    pet.rarity === 'anime'
+  ) {
+    return 'mythic';
+  }
   if (pet.rarity === 'epic') return 'epic';
   if (pet.rarity === 'rare') return 'rare';
   if (pet.rarity === 'christmas') {

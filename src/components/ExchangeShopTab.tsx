@@ -1,15 +1,19 @@
 import React, { useRef, useState } from 'react';
-import { EGG_TIERS, PET_DEFINITIONS, rollEgg, getRarityLabel, getTierPowerRange, getPetSellPrice } from '../data/pets';
+import { EGG_TIERS, PET_DEFINITIONS, rollEgg, getTierPowerRange } from '../data/pets';
 import { EggTier, PetDefinition, PetInstance } from '../types';
 import { LevelInfo } from '../utils/level';
+import { MarketListingRecord } from '../utils/petMarket';
 import { Pet3DIcon } from './Pet3DIcon';
+import { PetMarketPanel } from './PetMarketPanel';
 import { StarkVaultModal } from './StarkVaultModal';
-import { Egg, Sparkles, DollarSign, ArrowRight, Check, Lock, Trophy, Tag, Shield } from 'lucide-react';
+import { Egg, Sparkles, DollarSign, ArrowRight, Lock, Trophy } from 'lucide-react';
 import { soundManager } from '../utils/audio';
 import { getChristmasCountdown, isChristmasEventActive } from '../utils/events';
 
 interface ExchangeShopTabProps {
   mode: 'buy' | 'sell';
+  isSignedIn: boolean;
+  currentUid: string | null;
   cash: number;
   levelInfo: LevelInfo;
   pets: PetInstance[];
@@ -19,14 +23,21 @@ interface ExchangeShopTabProps {
   onPurchaseEgg: (tier: EggTier, hatchedPet: PetDefinition, instanceId: string) => void;
   onEquipPetInstance: (instanceId: string) => void;
   onSellPet: (instanceId: string, cashRefund: number) => void;
+  onOpenAccount: () => void;
+  onCreateMarketListing: (petInstanceId: string, priceCash: number) => Promise<void>;
+  onCancelMarketListing: (listingId: string) => Promise<void>;
+  onBuyMarketListing: (listing: MarketListingRecord) => Promise<void>;
+  onClaimMarketPayout: (listingId: string) => Promise<void>;
   onBackToHome: () => void;
   onGoToBuyEggs: () => void;
 }
 
-const TIER_ORDER = ['common', 'rare', 'mythic', 'minecraft', 'christmas'];
+const TIER_ORDER = ['common', 'rare', 'mythic', 'minecraft', 'minecraft_pro', 'anime', 'christmas'];
 
 export const ExchangeShopTab: React.FC<ExchangeShopTabProps> = ({
   mode,
+  isSignedIn,
+  currentUid,
   cash,
   levelInfo,
   pets,
@@ -36,12 +47,15 @@ export const ExchangeShopTab: React.FC<ExchangeShopTabProps> = ({
   onPurchaseEgg,
   onEquipPetInstance,
   onSellPet,
+  onOpenAccount,
+  onCreateMarketListing,
+  onCancelMarketListing,
+  onBuyMarketListing,
+  onClaimMarketPayout,
   onBackToHome,
   onGoToBuyEggs,
 }) => {
   const [eggFilter, setEggFilter] = useState<'all' | 'unlocked'>('all');
-  const [sellToast, setSellToast] = useState<string | null>(null);
-  const [confirmSellAll, setConfirmSellAll] = useState(false);
 
   // Hatching Modal State (cash is ALREADY deducted & pet is saved when modal opens!)
   const [selectedTierForHatch, setSelectedTierForHatch] = useState<EggTier | null>(null);
@@ -50,54 +64,6 @@ export const ExchangeShopTab: React.FC<ExchangeShopTabProps> = ({
 
   const purchasingRef = useRef(false);
   const activeTierIndex = TIER_ORDER.indexOf(levelInfo.activeEggId);
-
-  const showSellNotice = (text: string) => {
-    setSellToast(text);
-    window.setTimeout(() => setSellToast(null), 2400);
-  };
-
-  const handleSellOne = (instance: PetInstance, def: PetDefinition) => {
-    if (equippedPetIds.includes(instance.instanceId)) return;
-    const price = getPetSellPrice(def.rarity, Boolean(instance.isGolden));
-    onSellPet(instance.instanceId, price);
-    soundManager.playExchange(soundEnabled);
-    showSellNotice(`تم بيع ${def.nameAr}${instance.isGolden ? ' الذهبي' : ''} مقابل $${price.toLocaleString()} ✓`);
-  };
-
-  const sellableRegularPets = pets.filter(
-    (p) => !equippedPetIds.includes(p.instanceId) && !p.isGolden
-  );
-
-  const sellableRegularTotal = sellableRegularPets.reduce((sum, inst) => {
-    const def = PET_DEFINITIONS.find((d) => d.id === inst.petId);
-    return sum + (def ? getPetSellPrice(def.rarity, false) : 0);
-  }, 0);
-
-  const handleSellAllRegular = () => {
-    if (sellableRegularPets.length === 0) return;
-    let total = 0;
-    sellableRegularPets.forEach((inst) => {
-      const def = PET_DEFINITIONS.find((d) => d.id === inst.petId);
-      if (!def) return;
-      const price = getPetSellPrice(def.rarity, false);
-      total += price;
-      onSellPet(inst.instanceId, price);
-    });
-    setConfirmSellAll(false);
-    soundManager.playExchange(soundEnabled);
-    showSellNotice(`تم بيع ${sellableRegularPets.length} Pets مقابل $${total.toLocaleString()} ✓`);
-  };
-
-  const sortedOwnedPets = [...pets].sort((a, b) => {
-    const aEq = equippedPetIds.includes(a.instanceId) ? 1 : 0;
-    const bEq = equippedPetIds.includes(b.instanceId) ? 1 : 0;
-    if (aEq !== bEq) return aEq - bEq; // Sellable unequipped first
-    const aDef = PET_DEFINITIONS.find((d) => d.id === a.petId);
-    const bDef = PET_DEFINITIONS.find((d) => d.id === b.petId);
-    const aPrice = aDef ? getPetSellPrice(aDef.rarity, Boolean(a.isGolden)) : 0;
-    const bPrice = bDef ? getPetSellPrice(bDef.rarity, Boolean(b.isGolden)) : 0;
-    return bPrice - aPrice;
-  });
 
   const handleStartHatch = (tier: EggTier) => {
     if (purchasingRef.current) return;
@@ -166,13 +132,6 @@ export const ExchangeShopTab: React.FC<ExchangeShopTabProps> = ({
         </div>
       </div>
 
-      {sellToast && (
-        <div className="mb-3 bg-emerald-600 text-white px-3 py-2 rounded-2xl text-xs font-black text-center shadow-md flex items-center justify-center gap-1.5">
-          <Check className="w-4 h-4 shrink-0" />
-          <span>{sellToast}</span>
-        </div>
-      )}
-
       {mode === 'buy' ? (
         <>
           {/* Compact Level Card + Quick Filter */}
@@ -239,6 +198,8 @@ export const ExchangeShopTab: React.FC<ExchangeShopTabProps> = ({
               const canBuy = !isLocked && canAfford;
               const tierPets = PET_DEFINITIONS.filter((p) => p.rarity === tier.id && !p.storeOnly);
               const isMinecraftTier = tier.id === 'minecraft';
+              const isMinecraftProTier = tier.id === 'minecraft_pro';
+              const isAnimeTier = tier.id === 'anime';
               const isChristmasTier = tier.id === 'christmas';
               const xmasCountdown = isChristmasTier ? getChristmasCountdown() : null;
 
@@ -248,6 +209,10 @@ export const ExchangeShopTab: React.FC<ExchangeShopTabProps> = ({
                   className={`border-2 rounded-3xl p-3.5 shadow-sm transition relative overflow-hidden ${
                     isChristmasTier
                       ? 'bg-gradient-to-br from-red-50 via-[#FFFDF7] to-emerald-50 border-red-500 ring-2 ring-red-300 shadow-md'
+                      : isAnimeTier
+                      ? 'bg-gradient-to-br from-orange-50 via-[#FEF3C7] to-rose-50 border-orange-500 ring-2 ring-orange-300 shadow-md'
+                      : isMinecraftProTier
+                      ? 'bg-gradient-to-br from-purple-50 via-[#F5F3FF] to-cyan-50 border-purple-500 ring-2 ring-purple-300 shadow-md'
                       : isMinecraftTier
                       ? 'bg-gradient-to-br from-emerald-50 via-[#FEF3C7] to-cyan-50 border-emerald-500 ring-2 ring-emerald-300 shadow-md'
                       : isCurrent
@@ -258,11 +223,15 @@ export const ExchangeShopTab: React.FC<ExchangeShopTabProps> = ({
                   }`}
                 >
                   {/* Status Tag */}
-                  <div className="flex items-center justify-between mb-2">
+                  <div className="flex items-center justify-between gap-1.5 mb-2">
                     <span
                       className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${
                         isChristmasTier
                           ? 'bg-red-700 text-amber-200 border-red-800'
+                          : isAnimeTier
+                          ? 'bg-orange-700 text-amber-100 border-orange-800'
+                          : isMinecraftProTier
+                          ? 'bg-purple-800 text-cyan-200 border-purple-900'
                           : isMinecraftTier
                           ? 'bg-emerald-700 text-amber-200 border-emerald-800'
                           : isCurrent
@@ -274,15 +243,23 @@ export const ExchangeShopTab: React.FC<ExchangeShopTabProps> = ({
                     >
                       {isChristmasTier
                         ? `🎄 حدث الكرسمس · ينتهي 1 يناير (${xmasCountdown?.days ?? 0}ي)`
+                        : isAnimeTier
+                        ? !isLocked
+                          ? 'بيضة الأنمي (Lv.25+) • دراغنبول ولوفي وزورو 1%–3%'
+                          : `تُفتح عند المستوى ${reqLevel} (الأنمي)`
+                        : isMinecraftProTier
+                        ? !isLocked
+                          ? 'ماين كرافت الاحترافية (Lv.25+) • إندرمان/واردين/تنين 1%–3%'
+                          : `تُفتح عند المستوى ${reqLevel} (الماين الاحترافية)`
                         : isMinecraftTier
                         ? !isLocked
-                          ? 'بيضة ماين كرافت (Lv.10+) • ستيف 0.15% نادر جداً'
+                          ? 'بيضة ماين كرافت (Lv.10+) • ستيف 5% نادر جداً'
                           : `تُفتح عند المستوى ${reqLevel} (الماسي)`
                         : !isLocked
                         ? `متاحة للشراء (Lv.${levelInfo.level})`
                         : `تُفتح عند المستوى ${reqLevel}`}
                     </span>
-                    <span className="text-[10px] font-mono font-black text-amber-800 bg-white/80 border border-amber-300 px-2 py-0.5 rounded-lg">
+                    <span className="text-[10px] font-mono font-black text-amber-800 bg-white/80 border border-amber-300 px-2 py-0.5 rounded-lg shrink-0">
                       {getTierPowerRange(tier.id)}
                     </span>
                   </div>
@@ -293,7 +270,17 @@ export const ExchangeShopTab: React.FC<ExchangeShopTabProps> = ({
                         className="w-12 h-12 rounded-2xl flex items-center justify-center border-2 shadow-inner text-2xl shrink-0"
                         style={{ backgroundColor: `${tier.color}30`, borderColor: tier.borderColor }}
                       >
-                        {isLocked ? '🔒' : isChristmasTier ? '🎅' : isMinecraftTier ? '🟩' : '🥚'}
+                        {isLocked
+                          ? '🔒'
+                          : isChristmasTier
+                          ? '🎅'
+                          : isAnimeTier
+                          ? '🔥'
+                          : isMinecraftProTier
+                          ? '🐉'
+                          : isMinecraftTier
+                          ? '🟩'
+                          : '🥚'}
                       </div>
                       <div className="min-w-0">
                         <h3 className="text-xs font-black text-slate-900 truncate">{tier.nameAr}</h3>
@@ -317,6 +304,10 @@ export const ExchangeShopTab: React.FC<ExchangeShopTabProps> = ({
                         canBuy
                           ? isChristmasTier
                             ? 'bg-gradient-to-r from-red-600 to-emerald-600 hover:from-red-500 hover:to-emerald-500 text-white'
+                            : isAnimeTier
+                            ? 'bg-gradient-to-r from-orange-600 to-rose-600 hover:from-orange-500 hover:to-rose-500 text-white'
+                            : isMinecraftProTier
+                            ? 'bg-gradient-to-r from-purple-700 to-cyan-600 hover:from-purple-600 hover:to-cyan-500 text-white'
                             : isMinecraftTier
                             ? 'bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-white'
                             : 'bg-gradient-to-r from-amber-500 to-yellow-400 hover:from-amber-400 hover:to-yellow-300 text-slate-950'
@@ -340,30 +331,47 @@ export const ExchangeShopTab: React.FC<ExchangeShopTabProps> = ({
                   {/* Exact Pets Preview inside this egg */}
                   <div className="bg-white/90 border border-amber-300/80 rounded-2xl p-2 flex flex-wrap gap-1.5">
                     {tierPets.map((pet) => {
-                      const mcChance =
-                        pet.id === 'minecraft_steve'
-                          ? '0.15% نادر جداً'
-                          : pet.id === 'minecraft_villager'
-                          ? '33.85%'
-                          : pet.id === 'minecraft_slime'
-                          ? '66%'
-                          : pet.id === 'xmas_gingerbread'
-                          ? '38%'
-                          : pet.id === 'xmas_snowman'
-                          ? '30%'
-                          : pet.id === 'xmas_reindeer'
-                          ? '20%'
-                          : pet.id === 'xmas_santa'
-                          ? '12%'
-                          : null;
+                      const mcChanceMap: Record<string, string> = {
+                        minecraft_slime: '45%',
+                        minecraft_villager: '35%',
+                        minecraft_creeper: '15%',
+                        minecraft_steve: '5% نادر جداً',
+                        minecraft_zombie: '50%',
+                        minecraft_skeleton: '44.5%',
+                        minecraft_enderman: '3% نادر جداً',
+                        minecraft_warden: '1.5% خارق',
+                        minecraft_ender_dragon: '1% أسطوري',
+                        anime_piccolo: '50%',
+                        anime_frieza: '42.5%',
+                        anime_vegeta: '3% نادر جداً',
+                        anime_zoro: '2% نادر جداً',
+                        anime_luffy: '1.5% خارق',
+                        anime_goku: '1% أسطوري',
+                        xmas_gingerbread: '38%',
+                        xmas_snowman: '30%',
+                        xmas_reindeer: '20%',
+                        xmas_santa: '12%',
+                      };
+                      const mcChance = mcChanceMap[pet.id] ?? null;
+                      const isHeadlinePull =
+                        pet.id === 'minecraft_steve' ||
+                        pet.id === 'minecraft_enderman' ||
+                        pet.id === 'minecraft_warden' ||
+                        pet.id === 'minecraft_ender_dragon' ||
+                        pet.id === 'anime_vegeta' ||
+                        pet.id === 'anime_zoro' ||
+                        pet.id === 'anime_luffy' ||
+                        pet.id === 'anime_goku' ||
+                        pet.id === 'xmas_santa';
+
                       return (
                         <div
                           key={pet.id}
                           className={`flex items-center gap-1 rounded-xl px-2 py-1 text-[10px] font-black ${
-                            pet.id === 'minecraft_steve'
-                              ? 'bg-cyan-50 border border-cyan-400 text-cyan-950'
-                              : pet.id === 'xmas_santa'
-                              ? 'bg-red-50 border border-red-400 text-red-950'
+                            isHeadlinePull
+                              ? pet.id === 'xmas_santa'
+                                ? 'bg-red-50 border border-red-400 text-red-950'
+                                : 'bg-cyan-50 border border-cyan-400 text-cyan-950'
                               : 'bg-amber-50 border border-amber-200 text-slate-800'
                           }`}
                         >
@@ -371,7 +379,13 @@ export const ExchangeShopTab: React.FC<ExchangeShopTabProps> = ({
                           <span>{pet.nameAr}</span>
                           <span className="font-mono text-amber-700">×{pet.tapMultiplier}</span>
                           {mcChance && (
-                            <span className="font-mono text-[9px] text-emerald-700">({mcChance})</span>
+                            <span
+                              className={`font-mono text-[9px] ${
+                                isHeadlinePull ? 'text-rose-700 font-black' : 'text-emerald-700'
+                              }`}
+                            >
+                              ({mcChance})
+                            </span>
                           )}
                         </div>
                       );
@@ -383,138 +397,22 @@ export const ExchangeShopTab: React.FC<ExchangeShopTabProps> = ({
           </div>
         </>
       ) : (
-        /* Sell Pets Shop (No delete — cash sell only) */
-        <div className="space-y-3 mb-4">
-          <div className="bg-white border-2 border-emerald-400 rounded-3xl p-3.5 shadow-sm">
-            <div className="flex items-center gap-2.5 mb-2.5">
-              <div className="w-10 h-10 rounded-2xl bg-emerald-500 border-2 border-emerald-600 flex items-center justify-center text-white shadow-inner shrink-0">
-                <Tag className="w-5 h-5" />
-              </div>
-              <div className="min-w-0">
-                <h2 className="text-sm font-black text-slate-900 leading-tight">بيع البتات مقابل كاش</h2>
-                <p className="text-[10px] font-bold text-emerald-800 leading-tight mt-0.5">
-                  لا يوجد حذف — يمكنك بيع البتات غير النشطة لكاش فوري أو دمجها
-                </p>
-              </div>
-            </div>
-
-            {sellableRegularPets.length >= 2 && (
-              !confirmSellAll ? (
-                <button
-                  type="button"
-                  onClick={() => setConfirmSellAll(true)}
-                  className="w-full py-2.5 px-3 rounded-2xl bg-emerald-50 hover:bg-emerald-100 border-2 border-emerald-400 text-emerald-900 text-[11px] font-black flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98]"
-                >
-                  <DollarSign className="w-4 h-4 text-emerald-600" />
-                  <span>
-                    بيع كل العادية غير النشطة ({sellableRegularPets.length}) مقابل ${sellableRegularTotal.toLocaleString()}
-                  </span>
-                </button>
-              ) : (
-                <div className="bg-amber-50 border-2 border-amber-400 rounded-2xl p-2.5 text-center space-y-2">
-                  <p className="text-[11px] font-black text-amber-950">
-                    تأكيد بيع {sellableRegularPets.length} بتات غير نشطة مقابل ${sellableRegularTotal.toLocaleString()}؟
-                  </p>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setConfirmSellAll(false)}
-                      className="py-1.5 rounded-xl bg-slate-200 text-slate-800 text-[11px] font-black cursor-pointer"
-                    >
-                      إلغاء
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleSellAllRegular}
-                      className="py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-black cursor-pointer"
-                    >
-                      تأكيد البيع
-                    </button>
-                  </div>
-                </div>
-              )
-            )}
-          </div>
-
-          {sortedOwnedPets.length === 0 ? (
-            <div className="bg-white border-2 border-amber-300 rounded-3xl p-6 text-center text-amber-900 shadow-sm space-y-3">
-              <Shield className="w-10 h-10 mx-auto opacity-50 text-amber-600" />
-              <div>
-                <p className="text-xs font-black mb-1">لا توجد لديك بتات للبيع حالياً</p>
-                <p className="text-[10.5px] font-bold text-slate-500">
-                  افتح بيضة أولاً ثم ارجع هنا لبيع البتات الزائدة مقابل كاش.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={onGoToBuyEggs}
-                className="px-4 py-2 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black cursor-pointer active:scale-95"
-              >
-                اذهب لشراء البيض
-              </button>
-            </div>
-          ) : (
-            <div className="space-y-2.5">
-              {sortedOwnedPets.map((instance) => {
-                const def = PET_DEFINITIONS.find((d) => d.id === instance.petId);
-                if (!def) return null;
-                const isEquipped = equippedPetIds.includes(instance.instanceId);
-                const rarityInfo = getRarityLabel(def.rarity);
-                const sellPrice = getPetSellPrice(def.rarity, Boolean(instance.isGolden));
-                const mult = instance.isGolden ? def.tapMultiplier * 3 : def.tapMultiplier;
-
-                return (
-                  <div
-                    key={instance.instanceId}
-                    className={`border-2 rounded-3xl p-3 flex items-center justify-between gap-2 shadow-sm ${
-                      instance.isGolden
-                        ? 'bg-amber-100 border-amber-500'
-                        : isEquipped
-                        ? 'bg-emerald-50 border-emerald-400'
-                        : 'bg-white border-amber-300'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                      <div className={`w-11 h-11 rounded-2xl ${rarityInfo.bg} flex items-center justify-center p-1 border-2 shrink-0`}>
-                        <Pet3DIcon fluent3dUrl={def.fluent3dUrl} emoji={def.emoji} className="w-8 h-8" />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5 flex-wrap mb-0.5">
-                          <h4 className="text-xs font-black text-slate-900 truncate">
-                            {instance.isGolden ? '⭐ ' : ''}
-                            {def.nameAr}
-                          </h4>
-                          <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold border shrink-0 ${rarityInfo.bg} ${rarityInfo.text}`}>
-                            {rarityInfo.label}
-                          </span>
-                        </div>
-                        <span className="text-[10.5px] font-mono font-black text-amber-800">
-                          ×{mult} نقر
-                        </span>
-                      </div>
-                    </div>
-
-                    {isEquipped ? (
-                      <span className="min-h-[38px] px-3 py-1.5 rounded-2xl bg-emerald-100 border border-emerald-400 text-emerald-800 text-[10px] font-black flex items-center gap-1 shrink-0">
-                        <Shield className="w-3.5 h-3.5" />
-                        <span>نشط</span>
-                      </span>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => handleSellOne(instance, def)}
-                        className="min-h-[38px] px-3 py-1.5 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 text-white text-[11px] font-black font-mono shadow-sm flex items-center gap-1 shrink-0 cursor-pointer active:scale-95"
-                      >
-                        <DollarSign className="w-3.5 h-3.5 shrink-0" />
-                        <span>بيع {sellPrice.toLocaleString()}</span>
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
+        /* Player-to-Player Pet Marketplace + Quick NPC 25% Sell */
+        <PetMarketPanel
+          isSignedIn={isSignedIn}
+          currentUid={currentUid}
+          cash={cash}
+          pets={pets}
+          equippedPetIds={equippedPetIds}
+          soundEnabled={soundEnabled}
+          onOpenAccount={onOpenAccount}
+          onGoToBuyEggs={onGoToBuyEggs}
+          onCreateListing={onCreateMarketListing}
+          onCancelListing={onCancelMarketListing}
+          onBuyListing={onBuyMarketListing}
+          onClaimPayout={onClaimMarketPayout}
+          onQuickSellPet={onSellPet}
+        />
       )}
 
       {/* Cinematic STARK Vault Reveal Sequence (already purchased & saved!) */}

@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { PetDefinition, PetInstance } from '../types';
 import {
+  FUSION_EXCLUSIVE_TOP_IDS,
   PET_DEFINITIONS,
   getRarityLabel,
   getPetSellPrice,
@@ -115,8 +116,10 @@ export const PetsFusionTab: React.FC<PetsFusionTabProps> = ({
       if (
         !def ||
         def.storeOnly ||
-        def.id === 'minecraft_steve' ||
-        def.id === 'minecraft_villager'
+        def.id === 'minecraft_creeper' ||
+        def.id === 'minecraft_skeleton' ||
+        def.id === 'anime_frieza' ||
+        FUSION_EXCLUSIVE_TOP_IDS.has(def.id)
       ) {
         continue;
       }
@@ -153,6 +156,11 @@ export const PetsFusionTab: React.FC<PetsFusionTabProps> = ({
 
     if (clickedInst.petId === 'minecraft_steve') {
       setFusionError('ميصير! ستيف ماين كرافت لا يمكن دمجه ولا يخرج من الدمج.');
+      return;
+    }
+
+    if (FUSION_EXCLUSIVE_TOP_IDS.has(clickedInst.petId)) {
+      setFusionError('ميصير! الشخصيات الأسطورية النادرة (1%-3%) خاصة ببيض المستوى 25 فقط.');
       return;
     }
 
@@ -317,7 +325,7 @@ export const PetsFusionTab: React.FC<PetsFusionTabProps> = ({
             <p className="text-[11px] font-bold text-amber-900 leading-relaxed">
               لازم تدمج <span className="font-black text-slate-900">3 من نفس الصنف فقط</span> (مثل: سلايم + سلايم + سلايم — ميصير تدمج أنواع مختلفة).{' '}
               <span className="text-rose-700 font-black">
-                (ستيف ما يطلع بالدمج أبداً — من بيضة $2,000 فقط)
+                (ستيف 5% ونجوم Lv.25 تأتي من البيض فقط)
               </span>
             </p>
 
@@ -466,7 +474,7 @@ export const PetsFusionTab: React.FC<PetsFusionTabProps> = ({
                 const isSelected = validSelectedIds.includes(instance.instanceId);
                 const isMismatched =
                   Boolean(selectedTypePetId) && selectedTypePetId !== instance.petId;
-                const isBlockedSteve = instance.petId === 'minecraft_steve';
+                const isBlockedExclusive = FUSION_EXCLUSIVE_TOP_IDS.has(instance.petId);
                 const rarityInfo = getRarityLabel(petDef.rarity);
                 const multiplier = instance.isGolden ? petDef.tapMultiplier * 3 : petDef.tapMultiplier;
 
@@ -478,7 +486,7 @@ export const PetsFusionTab: React.FC<PetsFusionTabProps> = ({
                     className={`w-full border-2 rounded-2xl p-2.5 flex items-center justify-between gap-2 text-right transition cursor-pointer active:scale-[0.99] ${
                       isSelected
                         ? 'bg-amber-200 border-amber-600 shadow-sm'
-                        : isMismatched || isBlockedSteve
+                        : isMismatched || isBlockedExclusive
                         ? 'bg-slate-100 border-slate-200 opacity-65'
                         : 'bg-white border-amber-300 hover:bg-amber-50'
                     }`}
@@ -500,14 +508,14 @@ export const PetsFusionTab: React.FC<PetsFusionTabProps> = ({
                       className={`px-3 py-1.5 rounded-xl text-[11px] font-black shrink-0 ${
                         isSelected
                           ? 'bg-amber-600 text-white'
-                          : isBlockedSteve || isMismatched
+                          : isBlockedExclusive || isMismatched
                           ? 'bg-rose-100 text-rose-700 border border-rose-300'
                           : 'bg-amber-100 text-amber-950 border border-amber-300'
                       }`}
                     >
                       {isSelected
                         ? 'تم الاختيار ✓'
-                        : isBlockedSteve
+                        : isBlockedExclusive
                         ? 'ميصير'
                         : isMismatched
                         ? 'نوع مختلف'
@@ -536,6 +544,8 @@ export const PetsFusionTab: React.FC<PetsFusionTabProps> = ({
               { id: 'rare', label: 'نادر' },
               { id: 'mythic', label: 'أبطال' },
               { id: 'minecraft', label: 'ماين كرافت' },
+              { id: 'minecraft_pro', label: 'ماين كرافت Lv.25' },
+              { id: 'anime', label: 'أنمي Lv.25' },
               { id: 'epic', label: 'المتجر' },
             ].map((tab) => (
               <button

@@ -124,6 +124,7 @@ const LEVEL_THRESHOLDS = [
 const EXTRA_LEVEL_STEP = 2500000;
 
 export function getActiveEggIdForLevel(level: number): PetRarity {
+  if (level >= 25) return 'anime';
   if (level >= 10) return 'minecraft';
   if (level >= 6) return 'mythic';
   if (level >= 3) return 'rare';

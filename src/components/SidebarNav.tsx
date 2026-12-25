@@ -69,8 +69,8 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
     {
       id: 'sell',
       targetTab: 'sell',
-      label: 'بيع البتات',
-      sub: 'استرداد الكاش',
+      label: 'سوق البتات',
+      sub: 'بيع وشراء للجميع',
       icon: Tag,
       isActive: activeTab === 'sell',
     },

@@ -102,6 +102,10 @@ service cloud.firestore {
         && (!('pointsSpent' in st) || (st.pointsSpent is number && st.pointsSpent >= 0));
     }
 
+    function infinityTabOnePriceCash(dur) {
+      return dur == 'month' ? 2000 : 999999999;
+    }
+
     function isValidPlayer(data, targetUid) {
       return data is map
         && data.keys().hasAll([
@@ -134,6 +138,12 @@ service cloud.firestore {
           'stats',
           'autoTapEnabled',
           'autoTapExpiresAt',
+          'infinityTabOneEnabled',
+          'infinityTabOneExpiresAt',
+          'lastClaimedTransferId',
+          'lastMarketPayoutId',
+          'clanId',
+          'clanName',
           'banned',
           'banReason',
           'createdAt',
@@ -160,6 +170,12 @@ service cloud.firestore {
         && isValidStats(data.stats)
         && (!('autoTapEnabled' in data) || data.autoTapEnabled is bool)
         && (!('autoTapExpiresAt' in data) || data.autoTapExpiresAt == null || (data.autoTapExpiresAt is number && data.autoTapExpiresAt >= 0))
+        && (!('infinityTabOneEnabled' in data) || data.infinityTabOneEnabled is bool)
+        && (!('infinityTabOneExpiresAt' in data) || data.infinityTabOneExpiresAt == null || (data.infinityTabOneExpiresAt is number && data.infinityTabOneExpiresAt >= 0))
+        && (!('lastClaimedTransferId' in data) || data.lastClaimedTransferId == null || isValidId(data.lastClaimedTransferId))
+        && (!('lastMarketPayoutId' in data) || data.lastMarketPayoutId == null || isValidId(data.lastMarketPayoutId))
+        && (!('clanId' in data) || data.clanId == null || isValidId(data.clanId))
+        && (!('clanName' in data) || data.clanName == null || (data.clanName is string && data.clanName.size() <= 30))
         && (!('banned' in data) || data.banned is bool)
         && (!('banReason' in data) || (data.banReason is string && data.banReason.size() <= 200))
         && data.createdAt is timestamp
@@ -217,6 +233,7 @@ service cloud.firestore {
           'type',
           'cashAmount',
           'pet',
+          'subscriptionDuration',
           'status',
           'hiddenBySender',
           'hiddenByRecipient',
@@ -230,11 +247,13 @@ service cloud.firestore {
         && isValidAnyStarkId(data.recipientStarkId)
         && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 50
         && data.recipientName is string && data.recipientName.size() >= 1 && data.recipientName.size() <= 50
-        && data.type in ['cash', 'pet']
+        && data.type in ['cash', 'pet', 'infinity_tab_one']
         && data.cashAmount is number && data.cashAmount >= 0 && data.cashAmount <= 1000000000
+        && (!('subscriptionDuration' in data) || data.subscriptionDuration in ['week', 'month', 'quarter', 'unlimited'])
         && (
           (data.type == 'cash' && data.cashAmount > 0 && data.pet == null) ||
-          (data.type == 'pet' && data.cashAmount == 0 && isValidTransferPet(data.pet))
+          (data.type == 'pet' && data.cashAmount == 0 && isValidTransferPet(data.pet)) ||
+          (data.type == 'infinity_tab_one' && data.cashAmount == 1000 && data.pet == null && ('subscriptionDuration' in data) && data.subscriptionDuration in ['week', 'month', 'quarter', 'unlimited'])
         )
         && data.status in ['pending', 'claimed']
         && (!('hiddenBySender' in data) || data.hiddenBySender is bool)
@@ -398,9 +417,15 @@ service cloud.firestore {
             && getAfter(/databases/$(database)/documents/players/$(request.auth.uid)).data.cash
               <= get(/databases/$(database)/documents/players/$(request.auth.uid)).data.cash - incoming().cashAmount + 0.01
           ) || (
-            incoming().type == 'pet'
-            && getAfter(/databases/$(database)/documents/players/$(request.auth.uid)).data.pets.size()
-              < get(/databases/$(database)/documents/players/$(request.auth.uid)).data.pets.size()
+            incoming().type == 'infinity_tab_one'
+            && (
+              isAdmin() ||
+              (
+                incoming().subscriptionDuration == 'month'
+                && getAfter(/databases/$(database)/documents/players/$(request.auth.uid)).data.cash
+                  <= get(/databases/$(database)/documents/players/$(request.auth.uid)).data.cash - infinityTabOnePriceCash(incoming().subscriptionDuration) + 0.01
+              )
+            )
           )
         );
 
@@ -416,6 +441,10 @@ service cloud.firestore {
         && incoming().type == existing().type
         && incoming().cashAmount == existing().cashAmount
         && incoming().pet == existing().pet
+        && (
+          (!('subscriptionDuration' in existing()) && !('subscriptionDuration' in incoming()))
+          || (('subscriptionDuration' in existing()) && ('subscriptionDuration' in incoming()) && incoming().subscriptionDuration == existing().subscriptionDuration)
+        )
         && incoming().createdAt == existing().createdAt
         && (
           (
@@ -459,6 +488,12 @@ service cloud.firestore {
         && (!('starkId' in incoming()) || getAfter(/databases/$(database)/documents/starkDirectory/$(incoming().starkId)).data.uid == uid)
         && (!('autoTapEnabled' in incoming()) || incoming().autoTapEnabled == false)
         && (!('autoTapExpiresAt' in incoming()) || incoming().autoTapExpiresAt == null || incoming().autoTapExpiresAt == 0)
+        && (!('infinityTabOneEnabled' in incoming()) || incoming().infinityTabOneEnabled == false)
+        && (!('infinityTabOneExpiresAt' in incoming()) || incoming().infinityTabOneExpiresAt == null || incoming().infinityTabOneExpiresAt == 0)
+        && (!('lastClaimedTransferId' in incoming()) || incoming().lastClaimedTransferId == null)
+        && (!('lastMarketPayoutId' in incoming()) || incoming().lastMarketPayoutId == null)
+        && (!('clanId' in incoming()) || incoming().clanId == null)
+        && (!('clanName' in incoming()) || incoming().clanName == null)
         && (!('banned' in incoming()) || incoming().banned == false)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
@@ -500,7 +535,67 @@ service cloud.firestore {
               'updatedAt'
             ])
           ) ||
-          // Action 2: Verified Admin grants cash/points, gifts autoTapEnabled, bans/unbans, or resets any player
+          // Action 2: Owner self-subscribes to Infinity Tab One (1 month = $2,000, +$1,000 bonus -> -$1,000 net)
+          (
+            isOwner(uid)
+            && !isAdmin()
+            && !isBanDocActive(uid)
+            && (!('banned' in existing()) || existing().banned != true)
+            && existing().cash >= 2000
+            && incoming().cash <= existing().cash - 1000 + 0.01
+            && incoming().autoTapEnabled == true
+            && incoming().infinityTabOneEnabled == true
+            && incoming().infinityTabOneExpiresAt is number
+            && incoming().infinityTabOneExpiresAt > 0
+            && incoming().infinityTabOneExpiresAt <= request.time.toMillis() + 31536000000
+            && incoming().autoTapExpiresAt == incoming().infinityTabOneExpiresAt
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'cash',
+              'autoTapEnabled',
+              'autoTapExpiresAt',
+              'infinityTabOneEnabled',
+              'infinityTabOneExpiresAt',
+              'stats',
+              'updatedAt'
+            ])
+          ) ||
+          // Action 3: Owner atomically claims a pending Infinity Tab One gift sent by a friend via STARK ID
+          (
+            isOwner(uid)
+            && !isBanDocActive(uid)
+            && (!('banned' in existing()) || existing().banned != true)
+            && ('lastClaimedTransferId' in incoming())
+            && isValidId(incoming().lastClaimedTransferId)
+            && exists(/databases/$(database)/documents/transfers/$(incoming().lastClaimedTransferId))
+            && get(/databases/$(database)/documents/transfers/$(incoming().lastClaimedTransferId)).data.recipientUid == uid
+            && get(/databases/$(database)/documents/transfers/$(incoming().lastClaimedTransferId)).data.type == 'infinity_tab_one'
+            && get(/databases/$(database)/documents/transfers/$(incoming().lastClaimedTransferId)).data.status == 'pending'
+            && getAfter(/databases/$(database)/documents/transfers/$(incoming().lastClaimedTransferId)).data.status == 'claimed'
+            && incoming().cash <= existing().cash + 1000.01
+            && incoming().autoTapEnabled == true
+            && incoming().infinityTabOneEnabled == true
+            && incoming().autoTapExpiresAt == incoming().infinityTabOneExpiresAt
+            && (
+              (
+                get(/databases/$(database)/documents/transfers/$(incoming().lastClaimedTransferId)).data.subscriptionDuration == 'unlimited'
+                && incoming().infinityTabOneExpiresAt == null
+              ) || (
+                incoming().infinityTabOneExpiresAt is number
+                && incoming().infinityTabOneExpiresAt > 0
+                && incoming().infinityTabOneExpiresAt <= request.time.toMillis() + 31536000000
+              )
+            )
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'cash',
+              'autoTapEnabled',
+              'autoTapExpiresAt',
+              'infinityTabOneEnabled',
+              'infinityTabOneExpiresAt',
+              'lastClaimedTransferId',
+              'updatedAt'
+            ])
+          ) ||
+          // Action 4: Verified Admin grants cash/points, Infinity Tab One, Auto-Tap, bans/unbans, or resets any player
           (
             isAdmin()
             && incoming().diff(existing()).affectedKeys().hasOnly([
@@ -513,8 +608,46 @@ service cloud.firestore {
               'stats',
               'autoTapEnabled',
               'autoTapExpiresAt',
+              'infinityTabOneEnabled',
+              'infinityTabOneExpiresAt',
+              'clanId',
+              'clanName',
               'banned',
               'banReason',
+              'updatedAt'
+            ])
+          ) ||
+          // Action 5: Owner atomically syncs Clan membership (requires active Clan member doc when joining/creating)
+          (
+            isOwner(uid)
+            && (
+              !('clanId' in incoming())
+              || incoming().clanId == null
+              || (
+                isValidId(incoming().clanId)
+                && existsAfter(/databases/$(database)/documents/clans/$(incoming().clanId)/members/$(uid))
+              )
+            )
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'clanId',
+              'clanName',
+              'updatedAt'
+            ])
+          ) ||
+          // Action 6: Seller atomically claims cash payout for a sold Pet Market listing
+          (
+            isOwner(uid)
+            && ('lastMarketPayoutId' in incoming())
+            && isValidId(incoming().lastMarketPayoutId)
+            && exists(/databases/$(database)/documents/marketListings/$(incoming().lastMarketPayoutId))
+            && get(/databases/$(database)/documents/marketListings/$(incoming().lastMarketPayoutId)).data.sellerUid == uid
+            && get(/databases/$(database)/documents/marketListings/$(incoming().lastMarketPayoutId)).data.status == 'sold'
+            && get(/databases/$(database)/documents/marketListings/$(incoming().lastMarketPayoutId)).data.payoutClaimed == false
+            && getAfter(/databases/$(database)/documents/marketListings/$(incoming().lastMarketPayoutId)).data.payoutClaimed == true
+            && incoming().cash <= existing().cash + get(/databases/$(database)/documents/marketListings/$(incoming().lastMarketPayoutId)).data.priceCash + 0.01
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'cash',
+              'lastMarketPayoutId',
               'updatedAt'
             ])
           )
@@ -704,19 +837,14 @@ service cloud.firestore {
         && isOwner(incoming().uid)
         && incoming().isAdmin == isAdmin()
         && incoming().createdAt == request.time
-        && (
-          isAdmin() || (
-            !isBanDocActive(request.auth.uid)
-            && (
-              !exists(/databases/$(database)/documents/players/$(request.auth.uid))
-              || !('banned' in get(/databases/$(database)/documents/players/$(request.auth.uid)).data)
-              || get(/databases/$(database)/documents/players/$(request.auth.uid)).data.banned != true
-            )
-          )
-        );
+        && (isAdmin() || !isBanDocActive(request.auth.uid));
 
       allow update: if false;
       allow delete: if isAdmin() && isValidId(messageId);
+    }
+
+    function getBanWarnings(data) {
+      return ('warnings' in data && data.warnings is number) ? data.warnings : 0;
     }
 
     function isValidPlayerBan(data, targetUid) {
@@ -734,6 +862,7 @@ service cloud.firestore {
           'displayName',
           'email',
           'banned',
+          'warnings',
           'reason',
           'source',
           'offendingMessage',
@@ -745,6 +874,7 @@ service cloud.firestore {
         && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 50))
         && (!('email' in data) || (data.email is string && data.email.size() <= 120))
         && data.banned is bool
+        && (!('warnings' in data) || (data.warnings is number && data.warnings >= 0 && data.warnings <= 100))
         && data.reason is string
         && data.reason.size() <= 200
         && data.source in ['admin', 'magic_ai']
@@ -753,7 +883,10 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    // Hard game bans: Magic AI can trigger owner self-lock (banned: true only); ONLY verified admin jafarmhmd04@gmail.com can unban or ban others
+    // Chat-only warning & watch-only mute records:
+    // Strike 1 -> warnings: 1, banned: false (allowed to send again)
+    // Strike 2 -> warnings: 2+, banned: true (chat watch-only; game stays playable)
+    // Only verified admin jafarmhmd04@gmail.com can unban or reset warnings
     match /bans/{uid} {
       allow get: if isSignedIn() && isValidId(uid) && (isOwner(uid) || isAdmin());
       allow list: if isAdmin();
@@ -768,8 +901,11 @@ service cloud.firestore {
           (
             isOwner(uid)
             && !isAdmin()
-            && incoming().banned == true
             && incoming().source == 'magic_ai'
+            && (
+              (incoming().banned == false && ('warnings' in incoming()) && incoming().warnings == 1)
+              || (incoming().banned == true && (!('warnings' in incoming()) || incoming().warnings == 2))
+            )
           )
         );
 
@@ -784,6 +920,7 @@ service cloud.firestore {
             && incoming().bannedAt == existing().bannedAt
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'banned',
+              'warnings',
               'reason',
               'source',
               'offendingMessage',
@@ -796,11 +933,11 @@ service cloud.firestore {
             isOwner(uid)
             && !isAdmin()
             && existing().banned == false
-            && incoming().banned == true
             && incoming().source == 'magic_ai'
             && incoming().bannedAt == request.time
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'banned',
+              'warnings',
               'reason',
               'source',
               'offendingMessage',
@@ -808,10 +945,595 @@ service cloud.firestore {
               'bannedAt',
               'updatedAt'
             ])
+            && (
+              (getBanWarnings(existing()) == 0 && incoming().banned == false && ('warnings' in incoming()) && incoming().warnings == 1)
+              || (getBanWarnings(existing()) >= 1 && incoming().banned == true && ('warnings' in incoming()) && incoming().warnings == getBanWarnings(existing()) + 1)
+            )
           )
         );
 
       allow delete: if isAdmin() && isValidId(uid);
+    }
+
+    // =========================================================================
+    // Clash / Hay Day-Style Clans, Rosters & Private Clan Chat Subcollections
+    // =========================================================================
+
+    function isClanMember(clanId) {
+      return isSignedIn()
+        && isValidId(clanId)
+        && exists(/databases/$(database)/documents/clans/$(clanId)/members/$(request.auth.uid));
+    }
+
+    function isClanLeader(clanId) {
+      return isClanMember(clanId)
+        && get(/databases/$(database)/documents/clans/$(clanId)/members/$(request.auth.uid)).data.role == 'leader';
+    }
+
+    function isClanCoLeader(clanId) {
+      return isClanMember(clanId)
+        && get(/databases/$(database)/documents/clans/$(clanId)/members/$(request.auth.uid)).data.role == 'coleader';
+    }
+
+    function isValidClan(data, targetClanId) {
+      return data is map
+        && data.keys().hasAll([
+          'id',
+          'name',
+          'nameLower',
+          'tag',
+          'description',
+          'emblemId',
+          'emblemColor',
+          'joinType',
+          'minLevel',
+          'leaderUid',
+          'leaderName',
+          'memberCount',
+          'maxMembers',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'name',
+          'nameLower',
+          'tag',
+          'description',
+          'emblemId',
+          'emblemColor',
+          'joinType',
+          'minLevel',
+          'leaderUid',
+          'leaderName',
+          'memberCount',
+          'maxMembers',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == targetClanId
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 30
+        && data.nameLower is string && data.nameLower.size() >= 2 && data.nameLower.size() <= 30
+        && data.tag is string && data.tag.size() >= 2 && data.tag.size() <= 8 && data.tag.matches('^[A-Z0-9]+$')
+        && data.description is string && data.description.size() <= 160
+        && data.emblemId in ['shield', 'crown', 'flame', 'sword', 'gem', 'star', 'bolt', 'trophy']
+        && data.emblemColor in ['amber', 'sky', 'emerald', 'rose', 'violet', 'slate']
+        && data.joinType in ['open', 'closed']
+        && data.minLevel is number && data.minLevel >= 1 && data.minLevel <= 100000
+        && isValidId(data.leaderUid)
+        && data.leaderName is string && data.leaderName.size() >= 1 && data.leaderName.size() <= 50
+        && data.memberCount is number && data.memberCount >= 1 && data.memberCount <= 50
+        && data.maxMembers is number && data.maxMembers == 50
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClanMember(data, clanId, memberUid) {
+      return data is map
+        && data.keys().hasAll([
+          'uid',
+          'clanId',
+          'displayName',
+          'level',
+          'totalPointsEarned',
+          'role',
+          'joinedAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'clanId',
+          'displayName',
+          'level',
+          'totalPointsEarned',
+          'role',
+          'joinedAt',
+          'updatedAt'
+        ])
+        && isValidId(data.uid) && data.uid == memberUid
+        && isValidId(data.clanId) && data.clanId == clanId
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 50
+        && data.level is number && data.level >= 1 && data.level <= 100000
+        && data.totalPointsEarned is number && data.totalPointsEarned >= 0 && data.totalPointsEarned <= 1000000000000
+        && data.role in ['leader', 'coleader', 'member']
+        && data.joinedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClanMessage(data, clanId) {
+      return data is map
+        && data.keys().hasAll([
+          'uid',
+          'clanId',
+          'senderName',
+          'senderLevel',
+          'senderRole',
+          'kind',
+          'text',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'clanId',
+          'senderName',
+          'senderLevel',
+          'senderRole',
+          'kind',
+          'text',
+          'createdAt'
+        ])
+        && isValidId(data.uid)
+        && isValidId(data.clanId) && data.clanId == clanId
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 50
+        && data.senderLevel is number && data.senderLevel >= 1 && data.senderLevel <= 100000
+        && data.senderRole in ['leader', 'coleader', 'member']
+        && data.kind in ['chat', 'system']
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 300
+        && data.createdAt is timestamp;
+    }
+
+    match /clans/{clanId} {
+      allow get: if isSignedIn() && isValidId(clanId);
+      allow list: if isSignedIn() && existing().memberCount >= 1;
+
+      allow create: if isSignedIn()
+        && isValidId(clanId)
+        && isValidClan(incoming(), clanId)
+        && isOwner(incoming().leaderUid)
+        && incoming().memberCount == 1
+        && incoming().maxMembers == 50
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && getAfter(/databases/$(database)/documents/clans/$(clanId)/members/$(request.auth.uid)).data.role == 'leader'
+        && getAfter(/databases/$(database)/documents/players/$(request.auth.uid)).data.clanId == clanId;
+
+      allow update: if isSignedIn()
+        && isValidId(clanId)
+        && isValidClan(incoming(), clanId)
+        && incoming().id == existing().id
+        && incoming().tag == existing().tag
+        && incoming().maxMembers == existing().maxMembers
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action A: Signed-in player joins an open clan or accepts a pending clan invite
+          (
+            (
+              existing().joinType == 'open'
+              || (
+                exists(/databases/$(database)/documents/clanInvites/$(clanId + '_' + request.auth.uid))
+                && get(/databases/$(database)/documents/clanInvites/$(clanId + '_' + request.auth.uid)).data.inviteeUid == request.auth.uid
+                && get(/databases/$(database)/documents/clanInvites/$(clanId + '_' + request.auth.uid)).data.status == 'pending'
+                && getAfter(/databases/$(database)/documents/clanInvites/$(clanId + '_' + request.auth.uid)).data.status == 'accepted'
+              )
+            )
+            && existing().memberCount < existing().maxMembers
+            && incoming().memberCount == existing().memberCount + 1
+            && !isClanMember(clanId)
+            && existsAfter(/databases/$(database)/documents/clans/$(clanId)/members/$(request.auth.uid))
+            && incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'updatedAt'])
+          ) ||
+          // Action B: Member leaves clan (or leader transfers leadership upon leaving)
+          (
+            isClanMember(clanId)
+            && incoming().memberCount == existing().memberCount - 1
+            && incoming().memberCount >= 1
+            && !existsAfter(/databases/$(database)/documents/clans/$(clanId)/members/$(request.auth.uid))
+            && (
+              (
+                incoming().leaderUid == existing().leaderUid
+                && incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'updatedAt'])
+              ) || (
+                existing().leaderUid == request.auth.uid
+                && isValidId(incoming().leaderUid)
+                && incoming().leaderUid != request.auth.uid
+                && exists(/databases/$(database)/documents/clans/$(clanId)/members/$(incoming().leaderUid))
+                && getAfter(/databases/$(database)/documents/clans/$(clanId)/members/$(incoming().leaderUid)).data.role == 'leader'
+                && incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'leaderUid', 'leaderName', 'updatedAt'])
+              )
+            )
+          ) ||
+          // Action C: Leader or Co-Leader kicks another member -> decrements memberCount
+          (
+            (isClanLeader(clanId) || isClanCoLeader(clanId) || isAdmin())
+            && incoming().memberCount == existing().memberCount - 1
+            && incoming().memberCount >= 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'updatedAt'])
+          ) ||
+          // Action D: Leader or Admin updates Clan info/settings
+          (
+            (isClanLeader(clanId) || isAdmin())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name',
+              'nameLower',
+              'description',
+              'emblemId',
+              'emblemColor',
+              'joinType',
+              'minLevel',
+              'leaderUid',
+              'leaderName',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isSignedIn()
+        && isValidId(clanId)
+        && (isAdmin() || (existing().leaderUid == request.auth.uid && existing().memberCount <= 1));
+
+      match /members/{memberUid} {
+        allow get: if isSignedIn()
+          && isValidId(clanId)
+          && isValidId(memberUid)
+          && exists(/databases/$(database)/documents/clans/$(clanId));
+
+        allow list: if isSignedIn()
+          && isValidId(clanId)
+          && exists(/databases/$(database)/documents/clans/$(clanId))
+          && existing().level >= 1;
+
+        allow create: if isSignedIn()
+          && isValidId(clanId)
+          && isValidId(memberUid)
+          && isOwner(memberUid)
+          && isValidClanMember(incoming(), clanId, memberUid)
+          && incoming().joinedAt == request.time
+          && incoming().updatedAt == request.time
+          && (
+            (
+              !exists(/databases/$(database)/documents/clans/$(clanId))
+              && existsAfter(/databases/$(database)/documents/clans/$(clanId))
+              && incoming().role == 'leader'
+            ) || (
+              exists(/databases/$(database)/documents/clans/$(clanId))
+              && getAfter(/databases/$(database)/documents/clans/$(clanId)).data.memberCount
+                == get(/databases/$(database)/documents/clans/$(clanId)).data.memberCount + 1
+              && incoming().role == 'member'
+            )
+          );
+
+        allow update: if isSignedIn()
+          && isValidId(clanId)
+          && isValidId(memberUid)
+          && exists(/databases/$(database)/documents/clans/$(clanId))
+          && isValidClanMember(incoming(), clanId, memberUid)
+          && incoming().uid == existing().uid
+          && incoming().clanId == existing().clanId
+          && incoming().joinedAt == existing().joinedAt
+          && incoming().updatedAt == request.time
+          && (
+            (
+              isOwner(memberUid)
+              && incoming().role == existing().role
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'displayName',
+                'level',
+                'totalPointsEarned',
+                'updatedAt'
+              ])
+            ) || (
+              (isClanLeader(clanId) || isAdmin())
+              && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt'])
+            )
+          );
+
+        allow delete: if isSignedIn()
+          && isValidId(clanId)
+          && isValidId(memberUid)
+          && (
+            isAdmin()
+            || isOwner(memberUid)
+            || ((isClanLeader(clanId) || isClanCoLeader(clanId)) && existing().role != 'leader')
+          );
+      }
+
+      match /messages/{messageId} {
+        allow get: if isSignedIn()
+          && isValidId(clanId)
+          && isValidId(messageId)
+          && (isAdmin() || isClanMember(clanId));
+
+        allow list: if isSignedIn()
+          && isValidId(clanId)
+          && (isAdmin() || isClanMember(clanId))
+          && existing().createdAt >= timestamp.date(1970, 1, 1);
+
+        allow create: if isSignedIn()
+          && isValidId(clanId)
+          && isValidId(messageId)
+          && isValidClanMessage(incoming(), clanId)
+          && isOwner(incoming().uid)
+          && incoming().createdAt == request.time
+          && (
+            (
+              incoming().kind == 'chat'
+              && isClanMember(clanId)
+              && (isAdmin() || !isBanDocActive(request.auth.uid))
+            ) || (
+              incoming().kind == 'system'
+              && (
+                isClanMember(clanId)
+                || existsAfter(/databases/$(database)/documents/clans/$(clanId)/members/$(request.auth.uid))
+              )
+            )
+          );
+
+        allow update: if false;
+
+        allow delete: if isSignedIn()
+          && isValidId(clanId)
+          && isValidId(messageId)
+          && (isAdmin() || isClanLeader(clanId) || isClanCoLeader(clanId));
+      }
+    }
+
+    // =========================================================================
+    // Direct Clan Invitations & Global Player-to-Player Pet Marketplace
+    // =========================================================================
+
+    function isValidClanInvite(data, inviteId) {
+      return data is map
+        && data.keys().hasAll([
+          'clanId',
+          'clanName',
+          'clanTag',
+          'emblemId',
+          'emblemColor',
+          'inviterUid',
+          'inviterName',
+          'inviteeUid',
+          'inviteeStarkId',
+          'inviteeName',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'clanId',
+          'clanName',
+          'clanTag',
+          'emblemId',
+          'emblemColor',
+          'inviterUid',
+          'inviterName',
+          'inviteeUid',
+          'inviteeStarkId',
+          'inviteeName',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.clanId)
+        && isValidId(data.inviterUid)
+        && isValidId(data.inviteeUid)
+        && data.inviterUid != data.inviteeUid
+        && inviteId == data.clanId + '_' + data.inviteeUid
+        && data.clanName is string && data.clanName.size() >= 2 && data.clanName.size() <= 30
+        && data.clanTag is string && data.clanTag.size() >= 2 && data.clanTag.size() <= 8 && data.clanTag.matches('^[A-Z0-9]+$')
+        && data.emblemId in ['shield', 'crown', 'flame', 'sword', 'gem', 'star', 'bolt', 'trophy']
+        && data.emblemColor in ['amber', 'sky', 'emerald', 'rose', 'violet', 'slate']
+        && data.inviterName is string && data.inviterName.size() >= 1 && data.inviterName.size() <= 50
+        && data.inviteeStarkId is string && data.inviteeStarkId.size() <= 6
+        && (data.inviteeStarkId == '' || isValidAnyStarkId(data.inviteeStarkId))
+        && data.inviteeName is string && data.inviteeName.size() >= 1 && data.inviteeName.size() <= 50
+        && data.status in ['pending', 'accepted', 'declined']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /clanInvites/{inviteId} {
+      allow get: if isSignedIn()
+        && isValidId(inviteId)
+        && (
+          resource == null
+          || isAdmin()
+          || isOwner(existing().inviteeUid)
+          || isOwner(existing().inviterUid)
+          || isClanMember(existing().clanId)
+        );
+
+      allow list: if isAdmin()
+        || (isSignedIn() && (existing().inviteeUid == request.auth.uid || existing().inviterUid == request.auth.uid));
+
+      allow create: if isSignedIn()
+        && isValidId(inviteId)
+        && isValidClanInvite(incoming(), inviteId)
+        && isOwner(incoming().inviterUid)
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/clans/$(incoming().clanId))
+        && isClanMember(incoming().clanId);
+
+      allow update: if isSignedIn()
+        && isValidId(inviteId)
+        && isValidClanInvite(incoming(), inviteId)
+        && incoming().clanId == existing().clanId
+        && incoming().inviteeUid == existing().inviteeUid
+        && incoming().inviteeStarkId == existing().inviteeStarkId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Invitee accepts or declines a pending invite
+          (
+            isOwner(existing().inviteeUid)
+            && existing().status == 'pending'
+            && incoming().status in ['accepted', 'declined']
+            && (
+              incoming().status == 'declined'
+              || existsAfter(/databases/$(database)/documents/clans/$(existing().clanId)/members/$(request.auth.uid))
+            )
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          ) ||
+          // Action 2: Current clan member re-sends an invite after previous invite was accepted/declined
+          (
+            isClanMember(existing().clanId)
+            && existing().status != 'pending'
+            && incoming().status == 'pending'
+            && isOwner(incoming().inviterUid)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'clanName',
+              'clanTag',
+              'emblemId',
+              'emblemColor',
+              'inviterUid',
+              'inviterName',
+              'inviteeName',
+              'status',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isSignedIn()
+        && isValidId(inviteId)
+        && (isAdmin() || isOwner(existing().inviterUid) || isOwner(existing().inviteeUid));
+    }
+
+    function isValidMarketListing(data) {
+      return data is map
+        && data.keys().hasAll([
+          'sellerUid',
+          'sellerName',
+          'sellerStarkId',
+          'pet',
+          'priceCash',
+          'status',
+          'buyerUid',
+          'buyerName',
+          'payoutClaimed',
+          'createdAt',
+          'soldAt'
+        ])
+        && data.keys().hasOnly([
+          'sellerUid',
+          'sellerName',
+          'sellerStarkId',
+          'pet',
+          'priceCash',
+          'status',
+          'buyerUid',
+          'buyerName',
+          'payoutClaimed',
+          'createdAt',
+          'soldAt'
+        ])
+        && isValidId(data.sellerUid)
+        && data.sellerName is string && data.sellerName.size() >= 1 && data.sellerName.size() <= 50
+        && data.sellerStarkId is string && data.sellerStarkId.size() <= 6
+        && (data.sellerStarkId == '' || isValidAnyStarkId(data.sellerStarkId))
+        && isValidTransferPet(data.pet)
+        && data.priceCash is number && data.priceCash >= 1 && data.priceCash <= 100000000
+        && data.status in ['active', 'sold', 'cancelled']
+        && (data.buyerUid == null || isValidId(data.buyerUid))
+        && (data.buyerName == null || (data.buyerName is string && data.buyerName.size() >= 1 && data.buyerName.size() <= 50))
+        && data.payoutClaimed is bool
+        && data.createdAt is timestamp
+        && (data.soldAt == null || data.soldAt is timestamp);
+    }
+
+    match /marketListings/{listingId} {
+      allow get: if isSignedIn() && isValidId(listingId);
+
+      allow list: if isSignedIn()
+        && (existing().status == 'active' || existing().sellerUid == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn()
+        && isValidId(listingId)
+        && isValidMarketListing(incoming())
+        && isOwner(incoming().sellerUid)
+        && !isBanDocActive(request.auth.uid)
+        && incoming().status == 'active'
+        && incoming().buyerUid == null
+        && incoming().buyerName == null
+        && incoming().payoutClaimed == false
+        && incoming().soldAt == null
+        && incoming().createdAt == request.time
+        && getAfter(/databases/$(database)/documents/players/$(request.auth.uid)).data.updatedAt == request.time
+        && getAfter(/databases/$(database)/documents/players/$(request.auth.uid)).data.pets.size()
+          == get(/databases/$(database)/documents/players/$(request.auth.uid)).data.pets.size() - 1;
+
+      allow update: if isSignedIn()
+        && isValidId(listingId)
+        && isValidMarketListing(incoming())
+        && incoming().sellerUid == existing().sellerUid
+        && incoming().sellerName == existing().sellerName
+        && incoming().sellerStarkId == existing().sellerStarkId
+        && incoming().pet == existing().pet
+        && incoming().priceCash == existing().priceCash
+        && incoming().createdAt == existing().createdAt
+        && (
+          // Action 1: Seller cancels active listing -> pet atomically returns to seller's inventory
+          (
+            isOwner(existing().sellerUid)
+            && existing().status == 'active'
+            && incoming().status == 'cancelled'
+            && incoming().buyerUid == null
+            && incoming().buyerName == null
+            && incoming().payoutClaimed == false
+            && incoming().soldAt == null
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status'])
+            && getAfter(/databases/$(database)/documents/players/$(request.auth.uid)).data.updatedAt == request.time
+            && getAfter(/databases/$(database)/documents/players/$(request.auth.uid)).data.pets.size()
+              == get(/databases/$(database)/documents/players/$(request.auth.uid)).data.pets.size() + 1
+          ) ||
+          // Action 2: Any player (no level restriction) atomically buys an active Pet listing
+          (
+            existing().status == 'active'
+            && request.auth.uid != existing().sellerUid
+            && !isBanDocActive(request.auth.uid)
+            && incoming().status == 'sold'
+            && incoming().buyerUid == request.auth.uid
+            && incoming().buyerName is string && incoming().buyerName.size() >= 1 && incoming().buyerName.size() <= 50
+            && incoming().payoutClaimed == false
+            && incoming().soldAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'buyerUid', 'buyerName', 'soldAt'])
+            && getAfter(/databases/$(database)/documents/players/$(request.auth.uid)).data.updatedAt == request.time
+            && getAfter(/databases/$(database)/documents/players/$(request.auth.uid)).data.cash
+              <= get(/databases/$(database)/documents/players/$(request.auth.uid)).data.cash - existing().priceCash + 0.01
+            && getAfter(/databases/$(database)/documents/players/$(request.auth.uid)).data.pets.size()
+              == get(/databases/$(database)/documents/players/$(request.auth.uid)).data.pets.size() + 1
+          ) ||
+          // Action 3: Seller atomically claims cash payout after listing is sold
+          (
+            isOwner(existing().sellerUid)
+            && existing().status == 'sold'
+            && existing().payoutClaimed == false
+            && incoming().status == 'sold'
+            && incoming().buyerUid == existing().buyerUid
+            && incoming().buyerName == existing().buyerName
+            && incoming().soldAt == existing().soldAt
+            && incoming().payoutClaimed == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['payoutClaimed'])
+            && getAfter(/databases/$(database)/documents/players/$(request.auth.uid)).data.lastMarketPayoutId == listingId
+            && getAfter(/databases/$(database)/documents/players/$(request.auth.uid)).data.updatedAt == request.time
+          ) ||
+          isAdmin()
+        );
+
+      allow delete: if isAdmin() && isValidId(listingId);
     }
   }
 }

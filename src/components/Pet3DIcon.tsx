@@ -217,6 +217,234 @@ export const Pet3DIcon: React.FC<Pet3DIconProps> = ({
     );
   }
 
+  if (fluent3dUrl === 'custom:minecraft_creeper') {
+    return (
+      <svg viewBox="0 0 64 64" className={`drop-shadow-md select-none ${className}`} aria-label="كريبر ماين كرافت">
+        <rect x="6" y="6" width="52" height="52" rx="10" fill="#4ADE80" stroke="#15803D" strokeWidth="3.5" />
+        <rect x="10" y="10" width="12" height="10" fill="#22C55E" opacity="0.6" />
+        <rect x="42" y="12" width="12" height="12" fill="#16A34A" opacity="0.5" />
+        <rect x="15" y="18" width="11" height="11" fill="#0F172A" />
+        <rect x="38" y="18" width="11" height="11" fill="#0F172A" />
+        <rect x="26" y="29" width="12" height="10" fill="#0F172A" />
+        <rect x="20" y="34" width="24" height="10" fill="#0F172A" />
+        <rect x="20" y="42" width="7" height="9" fill="#0F172A" />
+        <rect x="37" y="42" width="7" height="9" fill="#0F172A" />
+      </svg>
+    );
+  }
+
+  if (fluent3dUrl === 'custom:minecraft_zombie') {
+    return (
+      <svg viewBox="0 0 64 64" className={`drop-shadow-md select-none ${className}`} aria-label="زومبي ماين كرافت">
+        <rect x="6" y="6" width="52" height="52" rx="10" fill="#65A30D" stroke="#365314" strokeWidth="3.5" />
+        <rect x="12" y="12" width="10" height="8" fill="#4D7C0F" />
+        <rect x="42" y="10" width="12" height="10" fill="#84CC16" opacity="0.6" />
+        <rect x="15" y="24" width="10" height="6" fill="#0F172A" />
+        <rect x="39" y="24" width="10" height="6" fill="#0F172A" />
+        <rect x="27" y="31" width="10" height="6" fill="#4D7C0F" />
+        <rect x="22" y="42" width="20" height="6" fill="#3F6212" />
+      </svg>
+    );
+  }
+
+  if (fluent3dUrl === 'custom:minecraft_skeleton') {
+    return (
+      <svg viewBox="0 0 64 64" className={`drop-shadow-md select-none ${className}`} aria-label="سكيليتون ماين كرافت">
+        <rect x="6" y="6" width="52" height="52" rx="10" fill="#E2E8F0" stroke="#475569" strokeWidth="3.5" />
+        <rect x="15" y="22" width="11" height="9" fill="#0F172A" />
+        <rect x="38" y="22" width="11" height="9" fill="#0F172A" />
+        <rect x="28" y="33" width="8" height="6" fill="#334155" />
+        <rect x="16" y="43" width="32" height="7" fill="#1E293B" />
+        <rect x="22" y="43" width="4" height="7" fill="#CBD5E1" />
+        <rect x="30" y="43" width="4" height="7" fill="#CBD5E1" />
+        <rect x="38" y="43" width="4" height="7" fill="#CBD5E1" />
+      </svg>
+    );
+  }
+
+  if (fluent3dUrl === 'custom:minecraft_enderman') {
+    return (
+      <svg viewBox="0 0 64 64" className={`drop-shadow-md select-none ${className}`} aria-label="إندرمان ماين كرافت">
+        <rect x="6" y="6" width="52" height="52" rx="10" fill="#0F172A" stroke="#A855F7" strokeWidth="3.5" />
+        <rect x="12" y="26" width="15" height="6" fill="#D946EF" />
+        <rect x="17" y="26" width="5" height="6" fill="#FAE8FF" />
+        <rect x="37" y="26" width="15" height="6" fill="#D946EF" />
+        <rect x="42" y="26" width="5" height="6" fill="#FAE8FF" />
+        <circle cx="15" cy="15" r="2" fill="#E879F9" />
+        <circle cx="49" cy="48" r="2" fill="#E879F9" />
+      </svg>
+    );
+  }
+
+  if (fluent3dUrl === 'custom:minecraft_warden') {
+    return (
+      <svg viewBox="0 0 64 64" className={`drop-shadow-md select-none ${className}`} aria-label="الواردن ماين كرافت">
+        <path d="M9 19 L4 7 L17 14 Z" fill="#06B6D4" stroke="#0F172A" strokeWidth="2" />
+        <path d="M55 19 L60 7 L47 14 Z" fill="#06B6D4" stroke="#0F172A" strokeWidth="2" />
+        <rect x="9" y="12" width="46" height="46" rx="10" fill="#0F293A" stroke="#22D3EE" strokeWidth="3" />
+        <rect x="15" y="17" width="34" height="12" rx="3" fill="#B8C4B4" />
+        <rect x="20" y="34" width="24" height="16" rx="4" fill="#083344" stroke="#22D3EE" strokeWidth="2" />
+        <circle cx="32" cy="42" r="5" fill="#38BDF8" />
+        <circle cx="32" cy="42" r="2.5" fill="#ECFEFF" />
+      </svg>
+    );
+  }
+
+  if (fluent3dUrl === 'custom:minecraft_ender_dragon') {
+    return (
+      <svg viewBox="0 0 64 64" className={`drop-shadow-md select-none ${className}`} aria-label="تنين الإندر الأسطوري">
+        <path d="M12 18 L18 6 L25 16 Z" fill="#4C1D95" stroke="#C084FC" strokeWidth="2" />
+        <path d="M52 18 L46 6 L39 16 Z" fill="#4C1D95" stroke="#C084FC" strokeWidth="2" />
+        <rect x="10" y="14" width="44" height="40" rx="9" fill="#18181B" stroke="#E879F9" strokeWidth="3" />
+        <rect x="16" y="24" width="12" height="5" fill="#D946EF" />
+        <rect x="36" y="24" width="12" height="5" fill="#D946EF" />
+        <rect x="20" y="36" width="24" height="14" rx="3" fill="#27272A" stroke="#A855F7" strokeWidth="1.5" />
+        <rect x="24" y="39" width="4" height="4" fill="#71717A" />
+        <rect x="36" y="39" width="4" height="4" fill="#71717A" />
+      </svg>
+    );
+  }
+
+  if (fluent3dUrl === 'custom:anime_piccolo') {
+    return (
+      <svg viewBox="0 0 64 64" className={`drop-shadow-md select-none ${className}`} aria-label="بيكولو">
+        <circle cx="32" cy="32" r="29" fill="#581C87" stroke="#A855F7" strokeWidth="3" />
+        <circle cx="32" cy="34" r="16" fill="#4ADE80" stroke="#166534" strokeWidth="2" />
+        <path d="M16 25 Q32 10 48 25 Z" fill="#F8FAFC" stroke="#94A3B8" strokeWidth="1.5" />
+        <rect x="21" y="22" width="22" height="5" rx="2" fill="#7E22CE" />
+        <circle cx="26" cy="34" r="2.2" fill="#0F172A" />
+        <circle cx="38" cy="34" r="2.2" fill="#0F172A" />
+        <path d="M27 42 Q32 45 37 42" fill="none" stroke="#14532D" strokeWidth="2" strokeLinecap="round" />
+      </svg>
+    );
+  }
+
+  if (fluent3dUrl === 'custom:anime_frieza') {
+    return (
+      <svg viewBox="0 0 64 64" className={`drop-shadow-md select-none ${className}`} aria-label="فريزا الذهبي">
+        <defs>
+          <radialGradient id="frieza-bg" cx="35%" cy="30%" r="72%">
+            <stop offset="0%" stopColor="#FEF08A" />
+            <stop offset="55%" stopColor="#CA8A04" />
+            <stop offset="100%" stopColor="#581C87" />
+          </radialGradient>
+        </defs>
+        <circle cx="32" cy="32" r="29" fill="url(#frieza-bg)" stroke="#FACC15" strokeWidth="3" />
+        <ellipse cx="32" cy="33" rx="15" ry="17" fill="#FACC15" stroke="#854D0E" strokeWidth="2" />
+        <ellipse cx="32" cy="24" rx="9" ry="6" fill="#7E22CE" stroke="#4C1D95" strokeWidth="1.5" />
+        <polygon points="21,34 29,36 27,38" fill="#DC2626" />
+        <polygon points="43,34 35,36 37,38" fill="#DC2626" />
+        <path d="M27 44 Q32 41 37 44" fill="none" stroke="#7E22CE" strokeWidth="2" strokeLinecap="round" />
+      </svg>
+    );
+  }
+
+  if (fluent3dUrl === 'custom:anime_vegeta') {
+    return (
+      <svg viewBox="0 0 64 64" className={`drop-shadow-md select-none ${className}`} aria-label="فيجيتا">
+        <defs>
+          <radialGradient id="veg-bg" cx="35%" cy="28%" r="75%">
+            <stop offset="0%" stopColor="#7DD3FC" />
+            <stop offset="60%" stopColor="#0284C7" />
+            <stop offset="100%" stopColor="#1E3A8A" />
+          </radialGradient>
+        </defs>
+        <circle cx="32" cy="32" r="29" fill="url(#veg-bg)" stroke="#38BDF8" strokeWidth="3" />
+        {/* Flame hair Super Saiyan Blue */}
+        <path d="M18 30 L21 12 L28 19 L32 7 L36 19 L43 12 L46 30 Z" fill="#38BDF8" stroke="#E0F2FE" strokeWidth="2" strokeLinejoin="round" />
+        <ellipse cx="32" cy="37" rx="12" ry="12" fill="#FDBA74" stroke="#9A3412" strokeWidth="1.5" />
+        <polygon points="22,33 30,36 24,37" fill="#0EA5E9" />
+        <polygon points="42,33 34,36 40,37" fill="#0EA5E9" />
+        {/* Saiyan Armor */}
+        <path d="M16 51 L22 45 H42 L48 51 Z" fill="#FACC15" stroke="#B45309" strokeWidth="1.5" />
+      </svg>
+    );
+  }
+
+  if (fluent3dUrl === 'custom:anime_zoro') {
+    return (
+      <svg viewBox="0 0 64 64" className={`drop-shadow-md select-none ${className}`} aria-label="رورونوا زورو">
+        <defs>
+          <radialGradient id="zoro-bg" cx="35%" cy="28%" r="75%">
+            <stop offset="0%" stopColor="#86EFAC" />
+            <stop offset="60%" stopColor="#15803D" />
+            <stop offset="100%" stopColor="#052E16" />
+          </radialGradient>
+        </defs>
+        <circle cx="32" cy="32" r="29" fill="url(#zoro-bg)" stroke="#4ADE80" strokeWidth="3" />
+        {/* Three crossed katana blades */}
+        <line x1="12" y1="50" x2="52" y2="14" stroke="#E2E8F0" strokeWidth="3.2" strokeLinecap="round" />
+        <line x1="12" y1="14" x2="52" y2="50" stroke="#E2E8F0" strokeWidth="3.2" strokeLinecap="round" />
+        {/* Green moss hair + bandana */}
+        <circle cx="32" cy="33" r="14" fill="#FDBA74" stroke="#78350F" strokeWidth="1.8" />
+        <path d="M17 28 Q32 14 47 28 Z" fill="#16A34A" stroke="#14532D" strokeWidth="1.8" />
+        <rect x="17" y="25" width="30" height="5" rx="2" fill="#064E3B" />
+        {/* Eye scar */}
+        <line x1="25" y1="30" x2="27" y2="39" stroke="#7F1D1D" strokeWidth="2" />
+        <circle cx="38" cy="34" r="2" fill="#0F172A" />
+        {/* 3rd Sword held in mouth */}
+        <line x1="13" y1="42" x2="51" y2="42" stroke="#F8FAFC" strokeWidth="3" strokeLinecap="round" />
+        <rect x="20" y="39" width="4" height="6" fill="#FACC15" />
+      </svg>
+    );
+  }
+
+  if (fluent3dUrl === 'custom:anime_luffy') {
+    return (
+      <svg viewBox="0 0 64 64" className={`drop-shadow-md select-none ${className}`} aria-label="لوفي ون بيس">
+        <defs>
+          <radialGradient id="luffy-bg" cx="35%" cy="28%" r="75%">
+            <stop offset="0%" stopColor="#F8FAFC" />
+            <stop offset="55%" stopColor="#C084FC" />
+            <stop offset="100%" stopColor="#4C1D95" />
+          </radialGradient>
+        </defs>
+        <circle cx="32" cy="32" r="29" fill="url(#luffy-bg)" stroke="#FDE047" strokeWidth="3" />
+        {/* Gear 5 cloud scarf */}
+        <circle cx="19" cy="44" r="7" fill="#FFFFFF" opacity="0.9" />
+        <circle cx="45" cy="44" r="7" fill="#FFFFFF" opacity="0.9" />
+        <circle cx="32" cy="48" r="7" fill="#FFFFFF" opacity="0.9" />
+        {/* Face */}
+        <circle cx="32" cy="35" r="13" fill="#FDBA74" stroke="#9A3412" strokeWidth="1.5" />
+        <circle cx="27" cy="34" r="2" fill="#0F172A" />
+        <circle cx="37" cy="34" r="2" fill="#0F172A" />
+        <path d="M26 40 Q32 45 38 40" fill="none" stroke="#FFFFFF" strokeWidth="2.5" strokeLinecap="round" />
+        {/* Iconic Straw Hat */}
+        <path d="M18 25 Q32 10 46 25 Z" fill="#FACC15" stroke="#A16207" strokeWidth="1.8" />
+        <rect x="19" y="22" width="26" height="4" fill="#DC2626" />
+        <ellipse cx="32" cy="26" rx="22" ry="4.5" fill="#FDE047" stroke="#A16207" strokeWidth="1.8" />
+      </svg>
+    );
+  }
+
+  if (fluent3dUrl === 'custom:anime_goku') {
+    return (
+      <svg viewBox="0 0 64 64" className={`drop-shadow-md select-none ${className}`} aria-label="غوكو الغريزة الفائقة">
+        <defs>
+          <radialGradient id="goku-bg" cx="50%" cy="45%" r="60%">
+            <stop offset="0%" stopColor="#E0F2FE" />
+            <stop offset="55%" stopColor="#3B82F6" />
+            <stop offset="100%" stopColor="#0F172A" />
+          </radialGradient>
+        </defs>
+        <circle cx="32" cy="32" r="29" fill="url(#goku-bg)" stroke="#E2E8F0" strokeWidth="3" />
+        {/* Ultra Instinct Silver Spiky Hair */}
+        <path
+          d="M12 31 L20 22 L15 13 L26 17 L32 6 L38 17 L49 13 L44 22 L52 31 L43 32 L21 32 Z"
+          fill="#E2E8F0"
+          stroke="#94A3B8"
+          strokeWidth="1.8"
+          strokeLinejoin="round"
+        />
+        <ellipse cx="32" cy="38" rx="11.5" ry="11.5" fill="#FDBA74" stroke="#9A3412" strokeWidth="1.5" />
+        <polygon points="24,35 30,37 25,38.5" fill="#CBD5E1" stroke="#0F172A" strokeWidth="0.8" />
+        <polygon points="40,35 34,37 39,38.5" fill="#CBD5E1" stroke="#0F172A" strokeWidth="0.8" />
+        {/* Orange Gi */}
+        <path d="M18 52 L24 46 H40 L46 52 Z" fill="#F97316" stroke="#1D4ED8" strokeWidth="2" />
+      </svg>
+    );
+  }
+
   if (fluent3dUrl === 'custom:xmas_santa') {
     return (
       <svg viewBox="0 0 64 64" className={`drop-shadow-md select-none ${className}`} aria-label="بابا نويل">
