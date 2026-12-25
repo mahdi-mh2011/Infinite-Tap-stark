@@ -28,6 +28,7 @@ interface ExchangeShopTabProps {
   onCancelMarketListing: (listingId: string) => Promise<void>;
   onBuyMarketListing: (listing: MarketListingRecord) => Promise<void>;
   onClaimMarketPayout: (listingId: string) => Promise<void>;
+  onShareUnlockedPet?: (pet: PetDefinition) => void;
   onBackToHome: () => void;
   onGoToBuyEggs: () => void;
 }
@@ -52,6 +53,7 @@ export const ExchangeShopTab: React.FC<ExchangeShopTabProps> = ({
   onCancelMarketListing,
   onBuyMarketListing,
   onClaimMarketPayout,
+  onShareUnlockedPet,
   onBackToHome,
   onGoToBuyEggs,
 }) => {
@@ -425,6 +427,11 @@ export const ExchangeShopTab: React.FC<ExchangeShopTabProps> = ({
           hapticEnabled={hapticEnabled}
           onEquipNow={handleEquipAndClose}
           onKeepInBag={closeModal}
+          onRevealComplete={() => {
+            if (newlyHatchedPet) {
+              onShareUnlockedPet?.(newlyHatchedPet);
+            }
+          }}
         />
       )}
     </div>

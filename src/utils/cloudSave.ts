@@ -31,7 +31,6 @@ export const ADMIN_EMAIL = 'jafarmhmd04@gmail.com';
 export function isAdminUser(user: FirebaseUser | null | undefined): boolean {
   return Boolean(
     user &&
-      user.emailVerified &&
       (user.email ?? '').toLowerCase() === ADMIN_EMAIL
   );
 }

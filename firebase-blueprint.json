@@ -496,10 +496,10 @@
     },
     "ChatMessage": {
       "title": "ChatMessage",
-      "description": "Public real-time global chat message displayed on the Home screen (no email or private STARK ID exposed).",
+      "description": "Public real-time global chat message and 1-on-1 direct messages with background moderation.",
       "type": "object",
       "properties": {
-        "uid": {
+        "senderUid": {
           "type": "string",
           "description": "Firebase Auth UID of the sender.",
           "maxLength": 128,
@@ -511,19 +511,38 @@
           "minLength": 1,
           "maxLength": 50
         },
-        "senderLevel": {
-          "type": "number",
-          "description": "Player level shown next to their name."
+        "recipientUid": {
+          "type": ["string", "null"],
+          "description": "Recipient UID for direct messages, or null for global chat.",
+          "maxLength": 128
         },
-        "isAdmin": {
-          "type": "boolean",
-          "description": "Whether the sender is the verified STARK admin."
-        },
-        "text": {
+        "roomType": {
           "type": "string",
-          "description": "Moderated chat message content.",
-          "minLength": 1,
-          "maxLength": 300
+          "enum": ["global", "dm"],
+          "description": "Room type: global or 1-on-1 direct message."
+        },
+        "content": {
+          "type": "string",
+          "description": "Chat message content (or sanitized text if filtered).",
+          "maxLength": 500
+        },
+        "originalContent": {
+          "type": ["string", "null"],
+          "description": "Original message content if flagged, for admin review.",
+          "maxLength": 500
+        },
+        "isRemoved": {
+          "type": "boolean",
+          "description": "Whether the message was redacted by silent moderation."
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["text", "pet_share"],
+          "description": "Message type: text or pet share card."
+        },
+        "petCard": {
+          "type": ["object", "null"],
+          "description": "Optional unlocked pet details shared in chat."
         },
         "createdAt": {
           "type": "string",
@@ -532,11 +551,75 @@
         }
       },
       "required": [
-        "uid",
+        "senderUid",
         "senderName",
-        "senderLevel",
-        "isAdmin",
-        "text",
+        "roomType",
+        "content",
+        "isRemoved",
+        "kind",
+        "createdAt"
+      ]
+    },
+    "ChatSettings": {
+      "title": "ChatSettings",
+      "description": "Global chat configuration and administrative lock controls.",
+      "type": "object",
+      "properties": {
+        "globalLocked": {
+          "type": "boolean",
+          "description": "Whether global chat is locked by admin."
+        },
+        "autoProtect": {
+          "type": "boolean",
+          "description": "Whether auto protection is active."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest update."
+        }
+      }
+    },
+    "ModerationLog": {
+      "title": "ModerationLog",
+      "description": "Admin-only logs of messages flagged by silent background moderation.",
+      "type": "object",
+      "properties": {
+        "messageId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "senderUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "senderName": {
+          "type": "string",
+          "maxLength": 50
+        },
+        "recipientUid": {
+          "type": ["string", "null"],
+          "maxLength": 128
+        },
+        "originalContent": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "messageId",
+        "senderUid",
+        "senderName",
+        "originalContent",
+        "reason",
         "createdAt"
       ]
     },
@@ -946,6 +1029,191 @@
         "createdAt",
         "soldAt"
       ]
+    },
+    "StarkClanConfig": {
+      "title": "StarkClanConfig",
+      "description": "Global real-time STARK CLAN room configuration, member cap, and leader chat controls.",
+      "type": "object",
+      "properties": {
+        "clanName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "maxMembers": {
+          "type": "number"
+        },
+        "memberCount": {
+          "type": "number"
+        },
+        "leaderUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^([a-zA-Z0-9_\\-]+)?$"
+        },
+        "autoFilterEnabled": {
+          "type": "boolean"
+        },
+        "chatLocked": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "clanName",
+        "maxMembers",
+        "memberCount",
+        "leaderUid",
+        "autoFilterEnabled",
+        "chatLocked",
+        "updatedAt"
+      ]
+    },
+    "StarkClanMember": {
+      "title": "StarkClanMember",
+      "description": "Real signed-in member inside /starkClans/{clanId}/members/{memberUid}.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "avatarBg": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "avatarText": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4
+        },
+        "role": {
+          "type": "string",
+          "enum": ["LEADER", "MEMBER"]
+        },
+        "muted": {
+          "type": "boolean"
+        },
+        "online": {
+          "type": "boolean"
+        },
+        "lastSeenAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "avatarBg",
+        "avatarText",
+        "role",
+        "muted",
+        "online",
+        "lastSeenAt",
+        "joinedAt",
+        "updatedAt"
+      ]
+    },
+    "StarkClanKicked": {
+      "title": "StarkClanKicked",
+      "description": "Kicked player marker inside /starkClans/{clanId}/kicked/{memberUid}.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "kickedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "kickedAt"]
+    },
+    "StarkClanMessage": {
+      "title": "StarkClanMessage",
+      "description": "Real-time STARK CLAN chat message, pet share card, or neutral moderation/system pill.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["text", "pet_share", "removed", "system"]
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "senderAvatarBg": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "senderAvatarText": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4
+        },
+        "senderRole": {
+          "type": "string",
+          "enum": ["LEADER", "MEMBER"]
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 320
+        },
+        "petShare": {
+          "type": ["object", "null"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "kind",
+        "senderName",
+        "senderAvatarBg",
+        "senderAvatarText",
+        "senderRole",
+        "text",
+        "petShare",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -995,7 +1263,19 @@
       "schema": {
         "$ref": "#/entities/ChatMessage"
       },
-      "description": "Real-time global chat messages moderated silently and by STARK admin."
+      "description": "Real-time global and direct chat messages moderated silently and by STARK admin."
+    },
+    "/chatSettings/{docId}": {
+      "schema": {
+        "$ref": "#/entities/ChatSettings"
+      },
+      "description": "Global chat configuration and administrative lock controls."
+    },
+    "/moderationLogs/{logId}": {
+      "schema": {
+        "$ref": "#/entities/ModerationLog"
+      },
+      "description": "Audit logs of messages flagged by silent background moderation for STARK admin."
     },
     "/bans/{uid}": {
       "schema": {
@@ -1032,6 +1312,30 @@
         "$ref": "#/entities/MarketListing"
       },
       "description": "Global player-to-player Pet Marketplace listings open to all players."
+    },
+    "/starkClans/{clanId}": {
+      "schema": {
+        "$ref": "#/entities/StarkClanConfig"
+      },
+      "description": "STARK CLAN real-time room document with live member counter and leader chat controls."
+    },
+    "/starkClans/{clanId}/members/{memberUid}": {
+      "schema": {
+        "$ref": "#/entities/StarkClanMember"
+      },
+      "description": "Real signed-in STARK CLAN members with live online status and mute flag."
+    },
+    "/starkClans/{clanId}/kicked/{memberUid}": {
+      "schema": {
+        "$ref": "#/entities/StarkClanKicked"
+      },
+      "description": "Kicked user markers preventing instant re-entry unless cleared by leader."
+    },
+    "/starkClans/{clanId}/messages/{messageId}": {
+      "schema": {
+        "$ref": "#/entities/StarkClanMessage"
+      },
+      "description": "Real-time STARK CLAN chat stream and rare pet share cards."
     }
   }
 }

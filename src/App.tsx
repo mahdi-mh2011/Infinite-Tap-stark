@@ -1,12 +1,14 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
 import {
+  Crown,
   Wrench,
   Gamepad2,
   Gift,
   X,
   Egg,
   Tag,
+  MessageCircle,
 } from 'lucide-react';
 import { PlayerStats, PetInstance, FloatingTextItem, EggTier, PetDefinition } from './types';
 import { PET_DEFINITIONS, INITIAL_QUESTS, VALID_PET_ID_SET, validateFusionSelection } from './data/pets';
@@ -50,6 +52,8 @@ import {
 } from './utils/wheel';
 import { auth } from './firebase';
 import { GlobalChatPanel } from './components/GlobalChatPanel';
+import { StarkMessagesModal } from './components/StarkMessagesModal';
+import { postUnlockedPetShareCard } from './services/starkClanService';
 import {
   SavedAccountEntry,
   loadSavedAccounts,
@@ -261,6 +265,7 @@ export default function App() {
   const [isAccountOpen, setIsAccountOpen] = useState(false);
   const [isWheelOpen, setIsWheelOpen] = useState(false);
   const [isChatOpen, setIsChatOpen] = useState(false);
+  const [isStarkMessagesOpen, setIsStarkMessagesOpen] = useState(false);
   const [siteConfig, setSiteConfig] = useState<SiteConfigState>({
     isClosed: false,
     maintenanceMessage: DEFAULT_MAINTENANCE_MESSAGE,
@@ -305,6 +310,29 @@ export default function App() {
 
   const [floatingTexts, setFloatingTexts] = useState<FloatingTextItem[]>([]);
   const [comboMultiplier, setComboMultiplier] = useState<number>(1.0);
+  const autoTapPausedStartRef = useRef<number | null>(null);
+  const handleToggleAutoTap = () => {
+    setAutoTapRunning((prevRunning) => {
+      const nextRunning = !prevRunning;
+      if (!nextRunning) {
+        autoTapPausedStartRef.current = Date.now();
+      } else {
+        if (autoTapPausedStartRef.current) {
+          const pausedDuration = Date.now() - autoTapPausedStartRef.current;
+          autoTapPausedStartRef.current = null;
+          if (pausedDuration > 0) {
+            setGameState((prev) => ({
+              ...prev,
+              autoTapExpiresAt: prev.autoTapExpiresAt ? prev.autoTapExpiresAt + pausedDuration : null,
+              infinityTabOneExpiresAt: prev.infinityTabOneExpiresAt ? prev.infinityTabOneExpiresAt + pausedDuration : null,
+            }));
+          }
+        }
+      }
+      return nextRunning;
+    });
+  };
+
   const [autoTapRunning, setAutoTapRunning] = useState<boolean>(true);
   const [wheelState, setWheelState] = useState<WheelLocalState>(() => loadWheelState(null));
   const [wheelNowMs, setWheelNowMs] = useState<number>(() => Date.now());
@@ -1461,6 +1489,10 @@ export default function App() {
       return nextState;
     });
 
+    const fusedPlayerName =
+      currentUser?.displayName || currentUser?.email?.split('@')[0] || undefined;
+    postUnlockedPetShareCard(rewardDef, currentUser, fusedPlayerName, { isGolden: false });
+
     return { ok: true, pet: rewardDef };
   };
 
@@ -1923,7 +1955,7 @@ export default function App() {
             tapButtonSizeClass={activeEditionSpec.tapButtonSizeClass}
             outerRingSizeClass={activeEditionSpec.outerRingSizeClass}
             innerRingSizeClass={activeEditionSpec.innerRingSizeClass}
-            onToggleAutoTap={() => setAutoTapRunning((v) => !v)}
+            onToggleAutoTap={handleToggleAutoTap}
             onNavigateToExchange={() => setActiveTab('exchange')}
             onTap={handleTap}
             floatingTexts={floatingTexts}
@@ -1961,6 +1993,11 @@ export default function App() {
             onCancelMarketListing={handleCancelMarketListing}
             onBuyMarketListing={handleBuyMarketListing}
             onClaimMarketPayout={handleClaimMarketPayout}
+            onShareUnlockedPet={(pet) => {
+              const name =
+                currentUser?.displayName || currentUser?.email?.split('@')[0] || undefined;
+              postUnlockedPetShareCard(pet, currentUser, name);
+            }}
             onBackToHome={() => setActiveTab('home')}
             onGoToBuyEggs={() => setActiveTab('shop')}
           />
@@ -2034,6 +2071,32 @@ export default function App() {
         />
       )}
         </div>
+
+        {/* Floating "MESSAGES" Button on Main Screen */}
+        {activeTab === 'home' && (
+          <button
+            type="button"
+            onClick={() => {
+              soundManager.playClick(gameState.settings.soundEnabled);
+              setIsStarkMessagesOpen(true);
+            }}
+            aria-label="فتح الرسائل MESSAGES"
+            className={`fixed sm:absolute z-30 right-3.5 sm:right-5 ${
+              useDesktopSidebar ? 'bottom-5' : 'bottom-[78px]'
+            } min-h-[48px] px-4 py-2 rounded-2xl border-2 border-[#38bdf8] text-white font-black text-xs sm:text-sm tracking-wider flex items-center gap-2 cursor-pointer active:translate-y-[1px] transition hover:brightness-105`}
+            style={{
+              background: 'linear-gradient(180deg, #0284c7 0%, #0369a1 55%, #075985 100%)',
+              boxShadow:
+                '0 6px 18px rgba(0,0,0,0.32), 0 3px 0 #0369A1, inset 0 1px 0 rgba(56,189,248,0.45)',
+            }}
+            dir="ltr"
+          >
+            <span className="w-7 h-7 rounded-xl bg-gradient-to-b from-[#38bdf8] to-[#0284c7] border border-[#bae6fd] flex items-center justify-center shadow-inner">
+              <MessageCircle className="w-4 h-4 text-white" />
+            </span>
+            <span>MESSAGES</span>
+          </button>
+        )}
 
       {/* Settings Modal with Changelog & STARK Credit */}
       <SettingsModal
@@ -2153,6 +2216,25 @@ export default function App() {
           setLocalChatMuteLock({ reason, offendingMessage });
           setLocalChatWarnings(2);
         }}
+      />
+
+      {/* Telegram-Style Messaging System & Stark Admin Console */}
+      <StarkMessagesModal
+        isOpen={isStarkMessagesOpen}
+        onClose={() => setIsStarkMessagesOpen(false)}
+        currentUser={currentUser}
+        authReady={authReady}
+        currentPlayerName={
+          currentUser?.displayName || currentUser?.email?.split('@')[0] || undefined
+        }
+        soundEnabled={gameState.settings.soundEnabled}
+        savedFriends={savedFriendsForStore}
+        myStarkId={starkId}
+        incomingFriendRequests={incomingFriendRequests}
+        onSendFriendRequest={handleSendFriendRequest}
+        onRespondFriendRequest={handleRespondFriendRequest}
+        onRemoveFriend={handleRemoveFriend}
+        onOpenAccount={() => setIsAccountOpen(true)}
       />
       </div>
     </div>

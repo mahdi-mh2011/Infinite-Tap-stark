@@ -383,10 +383,28 @@ export async function buyMarketListing(params: {
         updatedAt: serverTimestamp(),
       });
 
+      // Instantly credit seller cash
+      const sellerRef = doc(db, 'players', parsed.sellerUid);
+      const sellerSnap = await tx.get(sellerRef);
+      if (sellerSnap.exists()) {
+        const sData = sellerSnap.data() as Record<string, unknown>;
+        const sellerCash =
+          typeof sData.cash === 'number' && Number.isFinite(sData.cash) ? sData.cash : 0;
+        const nextSellerCash = Math.min(
+          MAX_PLAYER_CASH,
+          Math.round((sellerCash + parsed.priceCash) * 100) / 100
+        );
+        tx.update(sellerRef, {
+          cash: nextSellerCash,
+          updatedAt: serverTimestamp(),
+        });
+      }
+
       tx.update(listingRef, {
         status: 'sold',
         buyerUid: params.buyerUid,
         buyerName: safeBuyerName,
+        payoutClaimed: true,
         soldAt: serverTimestamp(),
       });
 

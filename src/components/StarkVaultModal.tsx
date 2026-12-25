@@ -16,6 +16,7 @@ interface StarkVaultModalProps {
   hapticEnabled?: boolean;
   onEquipNow: () => void;
   onKeepInBag: () => void;
+  onRevealComplete?: () => void;
 }
 
 interface RarityTheme {
@@ -115,12 +116,14 @@ export const StarkVaultModal: React.FC<StarkVaultModalProps> = ({
   hapticEnabled = true,
   onEquipNow,
   onKeepInBag,
+  onRevealComplete,
 }) => {
   const [phase, setPhase] = useState<VaultPhase>('ready');
   const [showActions, setShowActions] = useState(false);
   const [shakeKey, setShakeKey] = useState(0);
 
   const startedRef = useRef(false);
+  const revealReportedRef = useRef(false);
   const timersRef = useRef<number[]>([]);
 
   const rarityKey = resolveVaultRarity(pet);
@@ -183,6 +186,7 @@ export const StarkVaultModal: React.FC<StarkVaultModalProps> = ({
     if (!isOpen) return;
     clearTimers();
     startedRef.current = false;
+    revealReportedRef.current = false;
     setPhase('ready');
     setShowActions(false);
     setShakeKey(0);
@@ -193,6 +197,13 @@ export const StarkVaultModal: React.FC<StarkVaultModalProps> = ({
   const schedule = (fn: () => void, ms: number) => {
     const id = window.setTimeout(fn, ms);
     timersRef.current.push(id);
+  };
+
+  const notifyReveal = () => {
+    if (!revealReportedRef.current) {
+      revealReportedRef.current = true;
+      onRevealComplete?.();
+    }
   };
 
   const triggerRevealBurst = () => {
@@ -207,6 +218,7 @@ export const StarkVaultModal: React.FC<StarkVaultModalProps> = ({
         }
       } catch {}
     }
+    notifyReveal();
     schedule(() => setShowActions(true), 260);
   };
 
@@ -237,12 +249,14 @@ export const StarkVaultModal: React.FC<StarkVaultModalProps> = ({
     startedRef.current = true;
     if (phase === 'reveal') {
       setShowActions(true);
+      notifyReveal();
       return;
     }
     soundManager.playVaultFanfare(soundEnabled, rarityKey);
     soundManager.playFireworkSalvo(soundEnabled, theme.isHighTier ? 3 : 2);
     setPhase('reveal');
     setShowActions(true);
+    notifyReveal();
   };
 
   const isReveal = phase === 'reveal';
