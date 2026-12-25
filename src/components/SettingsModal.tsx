@@ -64,6 +64,8 @@ import {
   lookupFriendByStarkId,
 } from '../utils/cloudSave';
 import { Pet3DIcon } from './Pet3DIcon';
+import { QuickAccountSwitcher } from './QuickAccountSwitcher';
+import { SavedAccountEntry } from '../utils/savedAccounts';
 
 type SettingsSectionTab = 'preferences' | 'account' | 'friends' | 'data';
 
@@ -106,6 +108,8 @@ interface SettingsModalProps {
   onOpenAccount?: () => void;
   onGoToStore?: () => void;
   onRefreshGame?: () => Promise<void> | void;
+  savedAccounts?: SavedAccountEntry[];
+  onRemoveSavedAccount?: (uid: string) => void;
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
@@ -147,6 +151,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onOpenAccount,
   onGoToStore,
   onRefreshGame,
+  savedAccounts = [],
+  onRemoveSavedAccount,
 }) => {
   const [activeSection, setActiveSection] = useState<SettingsSectionTab>('preferences');
   const [showStats, setShowStats] = useState(false);
@@ -502,6 +508,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             )}
           </button>
         )}
+
+        {/* Quick 2-Account Switcher */}
+        <QuickAccountSwitcher
+          savedAccounts={savedAccounts}
+          activeUid={accountUid}
+          soundEnabled={soundEnabled}
+          onRemoveAccount={(uid) => onRemoveSavedAccount?.(uid)}
+          onAddAccountEmailModal={() => {
+            onClose();
+            onOpenAccount?.();
+          }}
+          onSwitched={(name) => {
+            setSaveToast(`تم التبديل إلى حساب: ${name} ✓`);
+            window.setTimeout(() => setSaveToast(null), 2600);
+          }}
+        />
 
         {/* 4 Segmented Tabs inside Settings */}
         <div className="grid grid-cols-4 gap-1 bg-amber-100/80 border border-amber-300 p-1 rounded-2xl shrink-0">

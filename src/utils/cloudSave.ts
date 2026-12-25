@@ -11,6 +11,7 @@ import {
   runTransaction,
   serverTimestamp,
   setDoc,
+  Timestamp,
   updateDoc,
   where,
 } from 'firebase/firestore';
@@ -604,17 +605,66 @@ export async function adminFindPlayerByEmail(
 export async function adminSetPlayerBan(
   targetUid: string,
   banned: boolean,
-  reason = ''
+  reason = '',
+  meta?: { displayName?: string; email?: string; offendingMessage?: string }
 ): Promise<void> {
-  const path = `players/${targetUid}`;
+  const cleanReason = banned ? String(reason).trim().slice(0, 200) : '';
+  const playerPath = `players/${targetUid}`;
+  const banRef = doc(db, 'bans', targetUid);
+
   try {
-    await updateDoc(doc(db, 'players', targetUid), {
-      banned: Boolean(banned),
-      banReason: banned ? String(reason).trim().slice(0, 200) : '',
-      updatedAt: serverTimestamp(),
-    });
+    const playerRef = doc(db, 'players', targetUid);
+    const playerSnap = await getDoc(playerRef);
+    const pData = playerSnap.exists() ? (playerSnap.data() as Record<string, unknown>) : null;
+    if (pData) {
+      await updateDoc(playerRef, {
+        banned: Boolean(banned),
+        banReason: cleanReason,
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    const banSnap = await getDoc(banRef);
+    const displayName = sanitizeDisplayName(
+      meta?.displayName || (typeof pData?.displayName === 'string' ? pData.displayName : 'لاعب STARK')
+    );
+    const email = sanitizeEmail(
+      meta?.email || (typeof pData?.email === 'string' ? pData.email : '')
+    );
+
+    if (!banSnap.exists()) {
+      await setDoc(banRef, {
+        uid: targetUid,
+        displayName,
+        ...(email ? { email } : {}),
+        banned: Boolean(banned),
+        reason: cleanReason,
+        source: 'admin',
+        ...(meta?.offendingMessage
+          ? { offendingMessage: String(meta.offendingMessage).trim().slice(0, 300) }
+          : {}),
+        bannedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(banRef, {
+        displayName,
+        ...(email ? { email } : {}),
+        banned: Boolean(banned),
+        reason: cleanReason,
+        source: 'admin',
+        ...(meta?.offendingMessage
+          ? { offendingMessage: String(meta.offendingMessage).trim().slice(0, 300) }
+          : { offendingMessage: '' }),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    if (banned) {
+      void deleteDoc(doc(db, 'leaderboard', targetUid)).catch(() => {});
+    }
   } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
+    handleFirestoreError(error, OperationType.UPDATE, playerPath);
   }
 }
 
@@ -1669,5 +1719,214 @@ export async function adminSyncAllPlayersToLeaderboard(): Promise<number> {
   );
   return synced;
 }
+
+/* ============================================================
+ * Global Home Chat & Persistent Hard Ban System (Magic AI + Admin)
+ * ============================================================ */
+
+export interface ChatMessageRecord {
+  id: string;
+  uid: string;
+  senderName: string;
+  senderLevel: number;
+  isAdmin: boolean;
+  text: string;
+  createdAtMs: number;
+}
+
+export interface PlayerBanRecord {
+  uid: string;
+  displayName: string;
+  email: string;
+  banned: boolean;
+  reason: string;
+  source: 'admin' | 'magic_ai';
+  offendingMessage: string;
+  bannedAtMs: number;
+  updatedAtMs: number;
+}
+
+function parseBanDoc(uid: string, data: Record<string, unknown>): PlayerBanRecord {
+  const bannedAtTs = data.bannedAt as { toMillis?: () => number } | undefined;
+  const updatedAtTs = data.updatedAt as { toMillis?: () => number } | undefined;
+  return {
+    uid: typeof data.uid === 'string' && data.uid ? data.uid : uid,
+    displayName: typeof data.displayName === 'string' ? data.displayName : 'لاعب STARK',
+    email: typeof data.email === 'string' ? data.email : '',
+    banned: Boolean(data.banned),
+    reason: typeof data.reason === 'string' ? data.reason : '',
+    source: data.source === 'magic_ai' ? 'magic_ai' : 'admin',
+    offendingMessage: typeof data.offendingMessage === 'string' ? data.offendingMessage : '',
+    bannedAtMs: bannedAtTs && typeof bannedAtTs.toMillis === 'function' ? bannedAtTs.toMillis() : 0,
+    updatedAtMs: updatedAtTs && typeof updatedAtTs.toMillis === 'function' ? updatedAtTs.toMillis() : 0,
+  };
+}
+
+export function subscribeGlobalChat(
+  onUpdate: (messages: ChatMessageRecord[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const q = query(
+    collection(db, 'chatMessages'),
+    where('createdAt', '>=', Timestamp.fromMillis(0)),
+    orderBy('createdAt', 'desc'),
+    limit(60)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list: ChatMessageRecord[] = snap.docs
+        .map((d) => {
+          const data = d.data() as Record<string, unknown>;
+          const ts = data.createdAt as { toMillis?: () => number } | undefined;
+          return {
+            id: d.id,
+            uid: typeof data.uid === 'string' ? data.uid : '',
+            senderName: typeof data.senderName === 'string' ? data.senderName : 'لاعب STARK',
+            senderLevel:
+              typeof data.senderLevel === 'number' && Number.isFinite(data.senderLevel)
+                ? Math.max(1, Math.floor(data.senderLevel))
+                : 1,
+            isAdmin: Boolean(data.isAdmin),
+            text: typeof data.text === 'string' ? data.text : '',
+            createdAtMs: ts && typeof ts.toMillis === 'function' ? ts.toMillis() : Date.now(),
+          };
+        })
+        .reverse();
+      onUpdate(list);
+    },
+    (error) => {
+      if (onError) onError(error);
+    }
+  );
+}
+
+export async function sendGlobalChatMessage(params: {
+  uid: string;
+  senderName: string;
+  senderLevel: number;
+  isAdmin: boolean;
+  text: string;
+}): Promise<void> {
+  const cleanText = String(params.text || '').trim().slice(0, 300);
+  if (!cleanText) return;
+  const msgRef = doc(collection(db, 'chatMessages'));
+  try {
+    await setDoc(msgRef, {
+      uid: params.uid,
+      senderName: sanitizeDisplayName(params.senderName),
+      senderLevel: Math.max(1, Math.min(100000, Math.floor(params.senderLevel || 1))),
+      isAdmin: Boolean(params.isAdmin),
+      text: cleanText,
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `chatMessages/${msgRef.id}`);
+  }
+}
+
+export async function adminDeleteChatMessage(messageId: string): Promise<void> {
+  const path = `chatMessages/${messageId}`;
+  try {
+    await deleteDoc(doc(db, 'chatMessages', messageId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export function subscribeMyBan(
+  uid: string,
+  onUpdate: (ban: PlayerBanRecord | null) => void
+): () => void {
+  const banRef = doc(db, 'bans', uid);
+  return onSnapshot(
+    banRef,
+    (snap) => {
+      if (!snap.exists()) {
+        onUpdate(null);
+        return;
+      }
+      onUpdate(parseBanDoc(snap.id, snap.data() as Record<string, unknown>));
+    },
+    () => {
+      onUpdate(null);
+    }
+  );
+}
+
+export async function fetchMyBan(uid: string): Promise<PlayerBanRecord | null> {
+  try {
+    const snap = await getDoc(doc(db, 'bans', uid));
+    if (!snap.exists()) return null;
+    return parseBanDoc(snap.id, snap.data() as Record<string, unknown>);
+  } catch {
+    return null;
+  }
+}
+
+export async function applyMagicAiBan(params: {
+  uid: string;
+  displayName: string;
+  email?: string | null;
+  reason: string;
+  offendingMessage: string;
+}): Promise<void> {
+  const banRef = doc(db, 'bans', params.uid);
+  const cleanReason =
+    String(params.reason || '').trim().slice(0, 200) ||
+    'رصد نظام Magic AI استخدام كلمات مسيئة مخالفة لقوانين الشات.';
+  const cleanMsg = String(params.offendingMessage || '').trim().slice(0, 300);
+  const cleanName = sanitizeDisplayName(params.displayName);
+  const cleanEmail = sanitizeEmail(params.email);
+
+  try {
+    const existingSnap = await getDoc(banRef);
+    if (!existingSnap.exists()) {
+      await setDoc(banRef, {
+        uid: params.uid,
+        displayName: cleanName,
+        ...(cleanEmail ? { email: cleanEmail } : {}),
+        banned: true,
+        reason: cleanReason,
+        source: 'magic_ai',
+        offendingMessage: cleanMsg,
+        bannedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else if (existingSnap.data()?.banned === false) {
+      await updateDoc(banRef, {
+        displayName: cleanName,
+        banned: true,
+        reason: cleanReason,
+        source: 'magic_ai',
+        offendingMessage: cleanMsg,
+        bannedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `bans/${params.uid}`);
+  }
+}
+
+export function adminSubscribeAllBans(
+  onUpdate: (bans: PlayerBanRecord[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const q = query(collection(db, 'bans'), limit(200));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs
+        .map((d) => parseBanDoc(d.id, d.data() as Record<string, unknown>))
+        .sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+      onUpdate(list);
+    },
+    (error) => {
+      if (onError) onError(error);
+    }
+  );
+}
+
 
 

@@ -36,6 +36,7 @@ import {
   ADMIN_EMAIL,
   CloudPlayerRecord,
   DEFAULT_MAINTENANCE_MESSAGE,
+  PlayerBanRecord,
   SiteConfigState,
   SupportTicketRecord,
   adminFindPlayerByEmail,
@@ -46,6 +47,7 @@ import {
   adminGrantCurrency,
   adminListSupportTickets,
   adminReplySupportTicket,
+  adminSubscribeAllBans,
   adminSubscribeSupportTickets,
   adminResetCurrencyKeepPets,
   adminResetPlayerPets,
@@ -91,6 +93,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
   const isVerifiedOwner = isAdminUser(user);
 
   const [players, setPlayers] = useState<CloudPlayerRecord[]>([]);
+  const [bansMap, setBansMap] = useState<Record<string, PlayerBanRecord>>({});
   const [tickets, setTickets] = useState<SupportTicketRecord[]>([]);
   const [ticketLoadError, setTicketLoadError] = useState<string | null>(null);
   const [loadingPlayers, setLoadingPlayers] = useState(false);
@@ -183,7 +186,17 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
         setTicketLoadError('تعذر المزامنة اللحظية لتذاكر الدعم. اضغط تحديث التذاكر.');
       }
     );
-    return unsubscribeTickets;
+    const unsubscribeBans = adminSubscribeAllBans((banList) => {
+      const nextMap: Record<string, PlayerBanRecord> = {};
+      for (const b of banList) {
+        nextMap[b.uid] = b;
+      }
+      setBansMap(nextMap);
+    });
+    return () => {
+      unsubscribeTickets();
+      unsubscribeBans();
+    };
   }, [isVerifiedOwner, loadPlayers]);
 
   const handleAdminSignIn = async () => {
@@ -602,27 +615,67 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
     }
   };
 
-  // --- Computed Stats & Filtering ---
+  // --- Computed Stats & Filtering (including live /bans/{uid} records from Magic AI) ---
+  const mergedPlayers = useMemo(() => {
+    const byUid = new Map<string, CloudPlayerRecord>();
+    for (const p of players) {
+      const banDoc = bansMap[p.uid];
+      const effectiveBanned = banDoc ? banDoc.banned : p.banned;
+      const effectiveReason = banDoc?.banned
+        ? banDoc.reason || p.banReason
+        : effectiveBanned
+          ? p.banReason
+          : '';
+      byUid.set(p.uid, {
+        ...p,
+        banned: effectiveBanned,
+        banReason: effectiveReason,
+      });
+    }
+    for (const ban of Object.values(bansMap)) {
+      if (ban.banned && !byUid.has(ban.uid)) {
+        byUid.set(ban.uid, {
+          uid: ban.uid,
+          starkId: '',
+          displayName: ban.displayName || 'لاعب محظور',
+          email: ban.email || '',
+          points: 0,
+          totalPointsEarned: 0,
+          cash: 0,
+          petsCount: 0,
+          equippedPetIds: [],
+          eggsHatched: 0,
+          autoTapEnabled: false,
+          autoTapExpiresAt: null,
+          banned: true,
+          banReason: ban.reason,
+          updatedAtMs: ban.updatedAtMs,
+        });
+      }
+    }
+    return Array.from(byUid.values());
+  }, [players, bansMap]);
+
   const stats = useMemo(() => {
     let subscribed = 0;
     let banned = 0;
     let totalCash = 0;
-    for (const p of players) {
+    for (const p of mergedPlayers) {
       if (p.autoTapEnabled) subscribed += 1;
       if (p.banned) banned += 1;
       totalCash += p.cash;
     }
     return {
-      totalAccounts: players.length,
+      totalAccounts: mergedPlayers.length,
       subscribed,
       banned,
       totalCash: Math.round(totalCash * 100) / 100,
     };
-  }, [players]);
+  }, [mergedPlayers]);
 
   const filteredPlayers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return players.filter((p) => {
+    return mergedPlayers.filter((p) => {
       if (filter === 'subscribed' && !p.autoTapEnabled) return false;
       if (filter === 'banned' && !p.banned) return false;
       if (!q) return true;
@@ -633,7 +686,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
         (p.starkId && p.starkId.toLowerCase().includes(q.replace(/^#/, '')))
       );
     });
-  }, [players, searchQuery, filter]);
+  }, [mergedPlayers, searchQuery, filter]);
 
   // --- Loading Gate ---
   if (!authReady) {

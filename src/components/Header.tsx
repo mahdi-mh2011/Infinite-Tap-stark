@@ -2,6 +2,7 @@ import React from 'react';
 import {
   Coins,
   DollarSign,
+  MessageCircle,
   Settings,
   Shield,
 } from 'lucide-react';
@@ -17,6 +18,8 @@ interface HeaderProps {
   wheelBoostMultiplier?: number;
   christmasActive?: boolean;
   maxWidthClass?: string;
+  unreadChatCount?: number;
+  onOpenChat: () => void;
   onOpenWheel: () => void;
   onOpenSettings: () => void;
   onNavigateToExchange: () => void;
@@ -50,6 +53,8 @@ export const Header: React.FC<HeaderProps> = ({
   wheelBoostMultiplier = 1,
   christmasActive = false,
   maxWidthClass = 'max-w-[420px]',
+  unreadChatCount = 0,
+  onOpenChat,
   onOpenWheel,
   onOpenSettings,
   onNavigateToExchange,
@@ -128,6 +133,23 @@ export const Header: React.FC<HeaderProps> = ({
               {wheelBoostMultiplier > 1 && (
                 <span className="text-[10px] font-black bg-indigo-600 text-white px-1.5 py-0.5 rounded-md leading-none">
                   ×{wheelBoostMultiplier}
+                </span>
+              )}
+            </button>
+
+            {/* Global Chat Trigger — positioned right between Wheel and Settings */}
+            <button
+              type="button"
+              onClick={onOpenChat}
+              className="relative h-10 px-2.5 sm:px-3 flex items-center justify-center gap-1.5 rounded-2xl bg-sky-600 hover:bg-sky-500 active:scale-95 border-2 border-sky-700 text-white transition cursor-pointer shadow-sm shrink-0"
+              aria-label="شات Infinite Tap · STARK"
+              title="شات Infinite Tap · STARK"
+            >
+              <MessageCircle className="w-4.5 h-4.5 shrink-0" />
+              <span className="text-xs font-black whitespace-nowrap hidden min-[420px]:inline">شات</span>
+              {unreadChatCount > 0 && (
+                <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 border-2 border-white text-white text-[9.5px] font-black flex items-center justify-center leading-none">
+                  {unreadChatCount > 99 ? '99+' : unreadChatCount}
                 </span>
               )}
             </button>

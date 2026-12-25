@@ -49,10 +49,19 @@ import {
   saveWheelState,
 } from './utils/wheel';
 import { auth } from './firebase';
+import { GlobalChatPanel } from './components/GlobalChatPanel';
 import {
+  SavedAccountEntry,
+  loadSavedAccounts,
+  removeSavedAccount,
+  upsertSavedAccount,
+} from './utils/savedAccounts';
+import {
+  ADMIN_EMAIL,
   DEFAULT_MAINTENANCE_MESSAGE,
   FriendRequestRecord,
   FriendTransferRecord,
+  PlayerBanRecord,
   SiteConfigState,
   StarkPublicProfile,
   adminSetAutoTapByUid,
@@ -60,6 +69,7 @@ import {
   clearClaimedTransfersFromHistory,
   createCloudPlayer,
   ensurePlayerStarkId,
+  fetchMyBan,
   hideTransferFromHistory,
   isAdminUser,
   isValidStarkId,
@@ -71,6 +81,7 @@ import {
   sendTransferToFriend,
   subscribeIncomingFriendRequests,
   subscribeIncomingTransfers,
+  subscribeMyBan,
   subscribeMyCloudPlayer,
   subscribeSentFriendRequests,
   subscribeSentTransfers,
@@ -232,6 +243,8 @@ export default function App() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isAccountOpen, setIsAccountOpen] = useState(false);
   const [isWheelOpen, setIsWheelOpen] = useState(false);
+  const [isChatOpen, setIsChatOpen] = useState(false);
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
   const [isBannedSupportOpen, setIsBannedSupportOpen] = useState(false);
   const [siteConfig, setSiteConfig] = useState<SiteConfigState>({
     isClosed: false,
@@ -253,6 +266,15 @@ export default function App() {
   const [incomingFriendRequests, setIncomingFriendRequests] = useState<FriendRequestRecord[]>([]);
   const [sentFriendRequests, setSentFriendRequests] = useState<FriendRequestRecord[]>([]);
   const [transferBanner, setTransferBanner] = useState<string | null>(null);
+  const [activeBanDoc, setActiveBanDoc] = useState<PlayerBanRecord | null>(null);
+  const [localMagicAiLock, setLocalMagicAiLock] = useState<{
+    reason: string;
+    offendingMessage: string;
+  } | null>(null);
+  const [checkingBan, setCheckingBan] = useState(false);
+  const [savedAccounts, setSavedAccounts] = useState<SavedAccountEntry[]>(() =>
+    loadSavedAccounts()
+  );
 
   const hasCloudDocRef = useRef(false);
   const skipNextCloudSaveRef = useRef(false);
@@ -489,12 +511,42 @@ export default function App() {
         setSentTransfers([]);
         setIncomingFriendRequests([]);
         setSentFriendRequests([]);
+        setActiveBanDoc(null);
+        setLocalMagicAiLock(null);
         claimedTransferIdsRef.current.clear();
         locallyCreditedTransferIdsRef.current.clear();
       }
     });
     return unsubscribe;
   }, [hydrateUserFromCloud]);
+
+  // Save current signed-in account metadata (non-secret) into the 2-account quick switcher list
+  useEffect(() => {
+    if (!currentUser || !currentUser.email) return;
+    const isGoogle = currentUser.providerData.some((p) => p.providerId === 'google.com');
+    const updated = upsertSavedAccount({
+      uid: currentUser.uid,
+      email: currentUser.email,
+      displayName: currentUser.displayName || currentUser.email.split('@')[0] || 'لاعب STARK',
+      photoURL: currentUser.photoURL || '',
+      starkId,
+      providerId: isGoogle ? 'google.com' : 'password',
+    });
+    setSavedAccounts(updated);
+  }, [currentUser, starkId]);
+
+  // Live subscription to hard game ban document (/bans/{uid}) so bans & admin unbans apply immediately
+  useEffect(() => {
+    if (isAdminRoute || !authReady || !currentUser) return;
+    const unsub = subscribeMyBan(currentUser.uid, (ban) => {
+      setActiveBanDoc(ban);
+      if (ban && ban.banned === false) {
+        setLocalMagicAiLock(null);
+        setGameState((prev) => (prev.banned ? { ...prev, banned: false, banReason: '' } : prev));
+      }
+    });
+    return unsub;
+  }, [authReady, currentUser, isAdminRoute]);
 
   // Subscribe to real-time Firestore player document so admin gifts (pets/cash/autoTap) and unbans apply live
   useEffect(() => {
@@ -1445,41 +1497,83 @@ export default function App() {
     );
   }
 
-  // Banned Player Screen (still allows full contact with Support & Admin Specialist Tickets!)
-  if (currentUser && gameState.banned) {
+  // Hard Game Ban Lock Screen (cannot enter the game at all until unbanned by jafarmhmd04@gmail.com)
+  const isHardBanned = Boolean(
+    currentUser &&
+      !isAdminUser(currentUser) &&
+      (gameState.banned || activeBanDoc?.banned || localMagicAiLock)
+  );
+  if (currentUser && isHardBanned) {
+    const effectiveBanReason =
+      activeBanDoc?.reason ||
+      localMagicAiLock?.reason ||
+      gameState.banReason ||
+      'مخالفة قوانين اللعبة والشات العام.';
+    const effectiveBanSource =
+      activeBanDoc?.source || (localMagicAiLock ? 'magic_ai' : 'admin');
+
     return (
       <div
         dir="rtl"
-        className="min-h-[100dvh] bg-gradient-to-b from-slate-950 via-rose-950/60 to-slate-950 text-slate-100 flex items-center justify-center p-4"
+        className="min-h-[100dvh] bg-gradient-to-b from-slate-950 via-rose-950/70 to-slate-950 text-slate-100 flex items-center justify-center p-4"
       >
-        <div className="w-full max-w-[380px] bg-slate-900 border-2 border-rose-500/60 rounded-3xl p-6 text-center shadow-2xl space-y-4">
-          <div className="w-16 h-16 rounded-2xl bg-rose-500/15 border border-rose-500/40 text-rose-400 flex items-center justify-center mx-auto">
+        <div className="w-full max-w-[400px] bg-slate-900 border-2 border-rose-500/70 rounded-3xl p-6 text-center shadow-2xl space-y-4">
+          <div className="w-16 h-16 rounded-2xl bg-rose-500/20 border-2 border-rose-500/50 text-rose-400 flex items-center justify-center mx-auto">
             <Ban className="w-8 h-8" />
           </div>
           <div>
-            <h1 className="text-xl font-black text-white">تم حظر حسابك</h1>
-            <p className="text-xs text-slate-300 font-semibold mt-1.5 leading-relaxed">
-              لا يمكنك متابعة اللعب بهذا الحساب حالياً، لكن يمكنك التواصل مع الدعم الفني وطلب مراجعة الحظر.
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-500/20 border border-rose-400/40 text-rose-200 text-[10px] font-black mb-2">
+              {effectiveBanSource === 'magic_ai' ? 'حظر تلقائي · STARK' : 'حظر إداري · STARK'}
+            </span>
+            <h1 className="text-xl font-black text-white">تم حظرك من اللعبة</h1>
+            <p className="text-xs text-slate-300 font-bold mt-2 leading-relaxed">
+              لا يمكنك الدخول إلى اللعبة أبداً حتى يتم فتح الحظر بأمر من إدارة STARK:
             </p>
-          </div>
-          {gameState.banReason && (
-            <div className="rounded-2xl bg-rose-950/70 border border-rose-500/30 p-3 text-xs font-bold text-rose-200">
-              السبب: {gameState.banReason}
+            <div
+              className="mt-1.5 inline-block px-3 py-1 rounded-xl bg-amber-400/15 border border-amber-400/40 text-amber-300 text-xs font-mono font-black"
+              dir="ltr"
+            >
+              {ADMIN_EMAIL}
             </div>
-          )}
-          <div className="space-y-2.5">
+          </div>
+
+          <div className="rounded-2xl bg-rose-950/80 border border-rose-500/40 p-3 text-xs font-bold text-rose-200 leading-relaxed">
+            السبب: {effectiveBanReason}
+          </div>
+
+          <div className="space-y-2">
+            <button
+              type="button"
+              disabled={checkingBan}
+              onClick={async () => {
+                setCheckingBan(true);
+                try {
+                  const latestBan = await fetchMyBan(currentUser.uid);
+                  setActiveBanDoc(latestBan);
+                  if (latestBan && latestBan.banned === false) {
+                    setLocalMagicAiLock(null);
+                  }
+                  await hydrateUserFromCloud(currentUser);
+                } finally {
+                  setCheckingBan(false);
+                }
+              }}
+              className="w-full py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white text-xs font-black cursor-pointer transition disabled:opacity-50"
+            >
+              {checkingBan ? 'جاري التحقق...' : 'التحقق من فتح الحظر'}
+            </button>
             <button
               type="button"
               onClick={() => setIsBannedSupportOpen(true)}
-              className="w-full py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-black flex items-center justify-center gap-2 cursor-pointer transition shadow-lg"
+              className="w-full py-2.5 rounded-2xl bg-indigo-600/90 hover:bg-indigo-500 text-white text-xs font-black flex items-center justify-center gap-2 cursor-pointer transition"
             >
               <Headphones className="w-4 h-4" />
-              <span>التواصل مع الدعم الفني</span>
+              <span>إرسال طلب مراجعة للإدارة</span>
             </button>
             <button
               type="button"
               onClick={() => void signOut(auth)}
-              className="w-full py-3 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-black flex items-center justify-center gap-2 cursor-pointer transition"
+              className="w-full py-2.5 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black flex items-center justify-center gap-2 cursor-pointer transition"
             >
               <LogOut className="w-4 h-4" />
               <span>تسجيل الخروج</span>
@@ -1497,7 +1591,7 @@ export default function App() {
           syncStatus={syncStatus}
           lastSavedText={lastSavedText}
           autoTapRunning={false}
-          gameState={gameState}
+          gameState={{ ...gameState, banned: true, banReason: effectiveBanReason }}
           levelInfo={levelInfo}
           soundEnabled={gameState.settings.soundEnabled}
         />
@@ -1588,6 +1682,8 @@ export default function App() {
           wheelBoostMultiplier={activeWheelBoostMultiplier}
           christmasActive={christmasActive}
           maxWidthClass={activeEditionSpec.headerMaxWidthClass}
+          unreadChatCount={unreadChatCount}
+          onOpenChat={() => setIsChatOpen(true)}
           onOpenWheel={() => setIsWheelOpen(true)}
           onOpenSettings={() => setIsSettingsOpen(true)}
           onNavigateToExchange={() => setActiveTab('exchange')}
@@ -1799,6 +1895,8 @@ export default function App() {
         onOpenAccount={() => setIsAccountOpen(true)}
         onGoToStore={() => setActiveTab('store')}
         onRefreshGame={handleRefreshGame}
+        savedAccounts={savedAccounts}
+        onRemoveSavedAccount={(uid) => setSavedAccounts(removeSavedAccount(uid))}
       />
 
       {/* STARK Account Login / Sign Up Modal */}
@@ -1836,6 +1934,32 @@ export default function App() {
         isUnlimitedSpin={isUnlimitedWheelOwner}
         onSpinStart={handleWheelSpinStart}
         onSpinReward={handleWheelReward}
+      />
+
+      {/* Full-Screen Global Chat (Infinite Tap · STARK) */}
+      <GlobalChatPanel
+        isOpen={isChatOpen}
+        onClose={() => setIsChatOpen(false)}
+        onUnreadCountChange={setUnreadChatCount}
+        currentUid={currentUser?.uid || null}
+        currentDisplayName={
+          currentUser?.displayName || currentUser?.email?.split('@')[0] || 'لاعب STARK'
+        }
+        currentEmail={currentUser?.email || null}
+        currentLevel={levelInfo.level}
+        isAdmin={isAdminUser(currentUser)}
+        isBanned={isHardBanned}
+        soundEnabled={gameState.settings.soundEnabled}
+        onOpenAccount={() => setIsAccountOpen(true)}
+        onAutoBanned={(reason, offendingMessage) => {
+          setIsChatOpen(false);
+          setLocalMagicAiLock({ reason, offendingMessage });
+          setGameState((prev) => ({
+            ...prev,
+            banned: true,
+            banReason: reason,
+          }));
+        }}
       />
       </div>
     </div>

@@ -259,7 +259,7 @@ export const StarkVaultModal: React.FC<StarkVaultModalProps> = ({
       }
       role="dialog"
       aria-modal="true"
-      aria-label={isReveal ? `فتح خزنة ستارك: ${pet.nameAr}` : 'خزنة ستارك'}
+      aria-label={isReveal ? `فتح خزنة STARK: ${pet.nameAr}` : 'خزنة STARK'}
     >
       {/* Dramatic 400ms Blackout Overlay (Epic & Mythic ONLY) */}
       {isBlackout && (
@@ -509,7 +509,7 @@ export const StarkVaultModal: React.FC<StarkVaultModalProps> = ({
             }}
             disabled={phase !== 'ready'}
             aria-label={
-              phase === 'ready' ? 'اضغط على خزنة ستارك للفتح' : 'خزنة ستارك'
+              phase === 'ready' ? 'اضغط على خزنة STARK للفتح' : 'خزنة STARK'
             }
             className={`relative flex flex-col items-center justify-center bg-transparent border-0 outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 rounded-3xl transition-transform ${
               phase === 'ready' ? 'cursor-pointer active:scale-[0.97]' : 'cursor-default'
@@ -617,8 +617,8 @@ export const StarkVaultModal: React.FC<StarkVaultModalProps> = ({
             <div className="flex flex-col items-center gap-3 text-center">
               <p className="text-base sm:text-lg font-black text-slate-100 tracking-wide">
                 {phase === 'charging' || phase === 'blackout'
-                  ? 'جاري فتح خزنة ستارك...'
-                  : 'اضغط على خزنة ستارك للفتح!'}
+                  ? 'جاري فتح خزنة STARK...'
+                  : 'اضغط على خزنة STARK للفتح!'}
               </p>
 
               <button

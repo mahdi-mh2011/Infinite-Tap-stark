@@ -457,6 +457,113 @@
         "leagueName",
         "updatedAt"
       ]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Public real-time global chat message displayed on the Home screen (no email or private STARK ID exposed).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the sender.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderName": {
+          "type": "string",
+          "description": "Public player display name.",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "senderLevel": {
+          "type": "number",
+          "description": "Player level shown next to their name."
+        },
+        "isAdmin": {
+          "type": "boolean",
+          "description": "Whether the sender is the verified STARK admin."
+        },
+        "text": {
+          "type": "string",
+          "description": "Moderated chat message content.",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the message was posted."
+        }
+      },
+      "required": [
+        "uid",
+        "senderName",
+        "senderLevel",
+        "isAdmin",
+        "text",
+        "createdAt"
+      ]
+    },
+    "PlayerBan": {
+      "title": "PlayerBan",
+      "description": "Persistent hard game ban record. Non-admins can only self-lock when flagged by Magic AI; only verified admin jafarmhmd04@gmail.com can unban or ban others.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Banned Firebase Auth UID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Snapshot of player display name at ban time.",
+          "maxLength": 50
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Player email (private; readable only by owner and verified admin).",
+          "maxLength": 120
+        },
+        "banned": {
+          "type": "boolean",
+          "description": "Whether the player is currently locked out of the entire game."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Arabic reason shown on the locked ban screen.",
+          "maxLength": 200
+        },
+        "source": {
+          "type": "string",
+          "enum": ["admin", "magic_ai"],
+          "description": "Whether the ban was issued by admin or automatically by Magic AI moderation."
+        },
+        "offendingMessage": {
+          "type": "string",
+          "description": "Optional flagged message excerpt visible to admin and the banned owner.",
+          "maxLength": 300
+        },
+        "bannedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the ban was applied."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest ban or unban update."
+        }
+      },
+      "required": [
+        "uid",
+        "banned",
+        "reason",
+        "source",
+        "bannedAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -501,6 +608,18 @@
         "$ref": "#/entities/LeaderboardEntry"
       },
       "description": "Public non-PII global leaderboard entries showing displayName, photoURL, level, league, and lifetime totalPointsEarned (starkId kept empty/hidden)."
+    },
+    "/chatMessages/{messageId}": {
+      "schema": {
+        "$ref": "#/entities/ChatMessage"
+      },
+      "description": "Real-time global chat messages on the Home screen moderated by Magic AI and STARK admin."
+    },
+    "/bans/{uid}": {
+      "schema": {
+        "$ref": "#/entities/PlayerBan"
+      },
+      "description": "Hard game ban records readable by owner and verified admin; unbanning restricted strictly to verified admin jafarmhmd04@gmail.com."
     }
   }
 }
