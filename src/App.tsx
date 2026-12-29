@@ -4,6 +4,7 @@ import {
   Gift,
   Wrench,
   Gamepad2,
+  Headphones,
   X,
 } from 'lucide-react';
 import { PlayerStats, PetInstance, FloatingTextItem, EggTier, PetDefinition } from './types';
@@ -19,12 +20,18 @@ import { LeaderboardQuestsTab } from './components/LeaderboardQuestsTab';
 import { GameStoreTab } from './components/GameStoreTab';
 import { SettingsModal } from './components/SettingsModal';
 import { AccountModal } from './components/AccountModal';
+import { MagicAiSupportModal } from './components/MagicAiSupportModal';
 import { AdminPortalPage } from './components/AdminPortalPage';
 import { LuckyWheelModal } from './components/LuckyWheelModal';
 import { SnowfallOverlay } from './components/SnowfallOverlay';
 import { SidebarNav } from './components/SidebarNav';
 import { UnsupportedDeviceScreen } from './components/UnsupportedDeviceScreen';
 import { VersionWelcomeModal } from './components/VersionWelcomeModal';
+import {
+  ActiveHeroCameo,
+  HeroCameoType,
+  createHeroCameo,
+} from './components/TapHeroCameos';
 import { soundManager } from './utils/audio';
 import { getLevelInfo, MAX_PET_SLOTS, getUnlockedPetSlots } from './utils/level';
 import { CHRISTMAS_EVENT_END_MS, isChristmasEventActive } from './utils/events';
@@ -235,6 +242,7 @@ export default function App() {
     maintenanceMessage: DEFAULT_MAINTENANCE_MESSAGE,
   });
   const [devBypassMaintenance, setDevBypassMaintenance] = useState(false);
+  const [isMaintenanceSupportOpen, setIsMaintenanceSupportOpen] = useState(false);
 
   // Firebase Auth & Cloud Sync State
   const [currentUser, setCurrentUser] = useState<FirebaseUser | null>(null);
@@ -272,7 +280,11 @@ export default function App() {
   const locallyCreditedTransferIdsRef = useRef<Set<string>>(new Set());
 
   const [floatingTexts, setFloatingTexts] = useState<FloatingTextItem[]>([]);
+  const [heroCameos, setHeroCameos] = useState<ActiveHeroCameo[]>([]);
   const [comboMultiplier, setComboMultiplier] = useState<number>(1.0);
+  const lastHeroTypeRef = useRef<HeroCameoType | null>(null);
+  const lastHeroSpawnAtRef = useRef<number>(0);
+  const heroTapCountRef = useRef<number>(0);
   const autoTapPausedStartRef = useRef<number | null>(null);
   const handleToggleAutoTap = () => {
     setAutoTapRunning((prevRunning) => {
@@ -1157,6 +1169,23 @@ export default function App() {
       };
     });
 
+    // Realistic random hero cameo in small corner pocket (independent of floating numbers toggle)
+    if (!gameState.settings.highPerformanceMode) {
+      heroTapCountRef.current += 1;
+      const isFirstTap = heroTapCountRef.current === 1;
+      const sinceLastSpawn = now - lastHeroSpawnAtRef.current;
+      const shouldSpawn = isFirstTap || sinceLastSpawn >= 700;
+      if (shouldSpawn) {
+        const cameo = createHeroCameo(lastHeroTypeRef.current);
+        lastHeroTypeRef.current = cameo.type;
+        lastHeroSpawnAtRef.current = now;
+        setHeroCameos((prev) => [...prev.slice(-1), cameo]);
+        window.setTimeout(() => {
+          setHeroCameos((prev) => prev.filter((c) => c.id !== cameo.id));
+        }, cameo.durationMs + 120);
+      }
+    }
+
     if (!gameState.settings.floatingNumbersEnabled) return;
 
     const newId = Math.random().toString(36).substring(2, 9);
@@ -1607,15 +1636,15 @@ export default function App() {
     );
   }
 
-  // Site Closed / Maintenance Mode Screen
+  // Site Closed / Maintenance Mode Screen (Support stays always open!)
   if (siteConfig.isClosed && !devBypassMaintenance) {
     return (
       <div
         dir="rtl"
         className="min-h-[100dvh] bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 text-slate-100 flex items-center justify-center p-4"
       >
-        <div className="w-full max-w-[380px] bg-slate-900 border-2 border-amber-400/50 rounded-3xl p-6 text-center shadow-2xl space-y-4">
-          <div className="w-16 h-16 rounded-2xl bg-amber-400/15 border border-amber-400/40 text-amber-400 flex items-center justify-center mx-auto">
+        <div className="w-full max-w-[380px] bg-slate-900 border border-amber-400/40 rounded-3xl p-6 text-center shadow-2xl space-y-4">
+          <div className="w-16 h-16 rounded-2xl bg-amber-400/15 border border-amber-400/35 text-amber-400 flex items-center justify-center mx-auto">
             <Wrench className="w-8 h-8" />
           </div>
           <div>
@@ -1627,17 +1656,69 @@ export default function App() {
               {siteConfig.maintenanceMessage}
             </p>
           </div>
-          {isAdminUser(currentUser) && (
+
+          <div className="space-y-2.5 pt-1">
             <button
               type="button"
-              onClick={() => setDevBypassMaintenance(true)}
-              className="w-full py-2.5 px-4 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black flex items-center justify-center gap-2 cursor-pointer transition"
+              onClick={() => setIsMaintenanceSupportOpen(true)}
+              className="w-full py-3 px-4 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black flex items-center justify-center gap-2 cursor-pointer transition shadow-lg shadow-emerald-500/20"
             >
-              <Gamepad2 className="w-4 h-4" />
-              <span>دخول للتجربة (المطور)</span>
+              <Headphones className="w-4 h-4" />
+              <span>تواصل مع الدعم الفني (Magic AI)</span>
             </button>
-          )}
+
+            {isAdminUser(currentUser) && (
+              <button
+                type="button"
+                onClick={() => setDevBypassMaintenance(true)}
+                className="w-full py-2.5 px-4 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black flex items-center justify-center gap-2 cursor-pointer transition"
+              >
+                <Gamepad2 className="w-4 h-4" />
+                <span>دخول للتجربة (المطور)</span>
+              </button>
+            )}
+          </div>
         </div>
+
+        <MagicAiSupportModal
+          isOpen={isMaintenanceSupportOpen}
+          onClose={() => setIsMaintenanceSupportOpen(false)}
+          userUid={currentUser?.uid || null}
+          userEmail={currentUser?.email || null}
+          userName={currentUser?.displayName || currentUser?.email?.split('@')[0] || 'لاعب STARK'}
+          isSignedIn={Boolean(currentUser)}
+          syncStatus={syncStatus}
+          lastSavedText={lastSavedText}
+          autoTapRunning={autoTapRunning}
+          gameState={gameState}
+          levelInfo={levelInfo}
+          soundEnabled={gameState.settings.soundEnabled}
+          isMaintenanceMode
+          onOpenAccount={() => setIsAccountOpen(true)}
+        />
+
+        <AccountModal
+          isOpen={isAccountOpen}
+          onClose={() => {
+            setIsAccountOpen(false);
+            setJustCreatedStarkAccount(false);
+          }}
+          user={currentUser}
+          starkId={starkId}
+          starkIdLoading={starkIdLoading}
+          justCreatedStarkAccount={justCreatedStarkAccount}
+          syncStatus={syncStatus}
+          lastSavedText={lastSavedText}
+          soundEnabled={gameState.settings.soundEnabled}
+          onManualCloudSave={async () => {
+            await flushCloudSave(currentUser, latestStateRef.current);
+            if (currentUser && !starkId) {
+              await syncMyStarkId(currentUser);
+            }
+          }}
+          onUserVerifiedRefresh={handleRefreshVerified}
+          allowGuestClose
+        />
       </div>
     );
   }
@@ -1649,10 +1730,10 @@ export default function App() {
 
   return (
     <div
-      className={`h-[100dvh] text-slate-900 font-sans antialiased flex flex-col items-center overflow-hidden selection:bg-amber-400 selection:text-black ${
+      className={`h-[100dvh] text-slate-900 font-sans antialiased flex flex-col items-center overflow-hidden selection:bg-slate-900 selection:text-white ${
         christmasActive
-          ? 'bg-gradient-to-b from-rose-950 via-red-900 to-emerald-950'
-          : 'bg-gradient-to-b from-sky-200 via-sky-100 to-amber-100'
+          ? 'bg-gradient-to-b from-slate-950 via-rose-950 to-emerald-950'
+          : 'bg-gradient-to-b from-slate-200 via-slate-100 to-slate-200'
       } ${gameState.settings.highPerformanceMode ? 'reduce-motion' : ''}`}
     >
       {christmasActive && !gameState.settings.highPerformanceMode && <SnowfallOverlay />}
@@ -1660,10 +1741,10 @@ export default function App() {
       <div
         className={`relative w-full ${activeEditionSpec.maxWidthClass} h-[100dvh] flex ${
           useDesktopSidebar ? 'flex-row' : 'flex-col'
-        } sm:shadow-2xl overflow-hidden transition-[max-width] duration-200 ${
+        } sm:shadow-[0_24px_60px_-15px_rgba(15,23,42,0.18)] overflow-hidden transition-[max-width] duration-200 ${
           christmasActive
-            ? 'bg-gradient-to-b from-rose-50 via-amber-50 to-emerald-50 sm:border-x-4 sm:border-red-400/70'
-            : 'bg-[#FEF3C7] sm:border-x-4 sm:border-amber-300/60'
+            ? 'bg-gradient-to-b from-rose-50/90 via-white to-emerald-50/90 sm:border-x sm:border-rose-200/70'
+            : 'bg-[#F4F6F9] sm:border-x sm:border-slate-200/90'
         }`}
       >
         {useDesktopSidebar && (
@@ -1742,6 +1823,14 @@ export default function App() {
             onNavigateToExchange={() => setActiveTab('exchange')}
             onTap={handleTap}
             floatingTexts={floatingTexts}
+            heroCameos={heroCameos}
+            disableHeroCameos={
+              gameState.settings.highPerformanceMode ||
+              isSettingsOpen ||
+              isAccountOpen ||
+              isWheelOpen ||
+              showVersionWelcome
+            }
           />
         )}
 

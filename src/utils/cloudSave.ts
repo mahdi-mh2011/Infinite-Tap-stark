@@ -1074,6 +1074,30 @@ export async function createSupportTicket(
   }
 }
 
+export async function sendSupportTicketFollowUp(
+  ticketId: string,
+  previousMessage: string,
+  followUpText: string
+): Promise<void> {
+  const path = `supportTickets/${ticketId}`;
+  const cleanNext = String(followUpText || '').trim();
+  if (!cleanNext) return;
+  const combinedRaw = previousMessage.trim()
+    ? `${previousMessage.trim()}\n— ${cleanNext}`
+    : cleanNext;
+  const safeMessage =
+    combinedRaw.length <= 500 ? combinedRaw : combinedRaw.slice(combinedRaw.length - 500);
+  try {
+    await updateDoc(doc(db, 'supportTickets', ticketId), {
+      message: safeMessage,
+      status: 'pending',
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 export function subscribeMySupportTickets(
   uid: string,
   onUpdate: (tickets: SupportTicketRecord[]) => void,

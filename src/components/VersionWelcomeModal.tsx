@@ -16,8 +16,8 @@ export const VersionWelcomeModal: React.FC<VersionWelcomeModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-[80] bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-4">
-      <div className="w-full max-w-[340px] bg-gradient-to-b from-slate-900 via-slate-950 to-slate-900 border-2 border-amber-400 rounded-3xl p-6 text-center shadow-2xl space-y-5">
-        <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-amber-400 to-yellow-200 border-2 border-white/70 text-slate-950 flex items-center justify-center mx-auto shadow-lg">
+      <div className="w-full max-w-[340px] bg-gradient-to-b from-slate-900 via-slate-950 to-slate-900 border border-white/15 rounded-3xl p-6 text-center shadow-[0_32px_64px_-16px_rgba(0,0,0,0.65)] space-y-5">
+        <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-amber-400 to-yellow-200 text-slate-950 flex items-center justify-center mx-auto shadow-lg shadow-amber-500/20">
           <Shield className="w-8 h-8 fill-slate-950/10" />
         </div>
 

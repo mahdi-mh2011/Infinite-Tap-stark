@@ -22,8 +22,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     label: string;
     icon: React.ComponentType<{ className?: string }>;
     isActive: boolean;
-    isGameStore?: boolean;
-    isExchange?: boolean;
+    tone?: 'default' | 'exchange' | 'store';
     showGiftDot?: boolean;
   }[] = [
     {
@@ -39,7 +38,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       label: 'تحويل',
       icon: Coins,
       isActive: activeTab === 'exchange',
-      isExchange: true,
+      tone: 'exchange',
     },
     {
       id: 'market',
@@ -76,106 +75,51 @@ export const Navbar: React.FC<NavbarProps> = ({
       label: 'المتجر',
       icon: Store,
       isActive: activeTab === 'store',
-      isGameStore: true,
+      tone: 'store',
     },
   ];
 
   return (
     <nav
-      className={`shrink-0 z-30 w-full backdrop-blur-lg border-t-2 px-1.5 pt-1.5 pb-[max(0.6rem,env(safe-area-inset-bottom))] ${
+      className={`shrink-0 z-30 w-full backdrop-blur-xl border-t px-1.5 pt-1.5 pb-[max(0.55rem,env(safe-area-inset-bottom))] ${
         christmasActive
-          ? 'bg-gradient-to-r from-red-950/95 via-rose-900/95 to-emerald-950/95 border-amber-400/80 shadow-[0_-4px_16px_rgba(185,28,28,0.28)]'
-          : 'bg-[#FFFBEB]/95 border-amber-300/80 shadow-[0_-4px_18px_rgba(245,158,11,0.14)]'
+          ? 'bg-slate-950/92 border-white/15'
+          : 'bg-white/95 border-slate-200/90 shadow-[0_-4px_20px_rgba(15,23,42,0.05)]'
       }`}
     >
       <div className="grid grid-cols-7 gap-0.5 max-w-[780px] mx-auto">
         {navItems.map((item) => {
           const Icon = item.icon;
 
-          if (item.isGameStore) {
-            return (
-              <button
-                type="button"
-                key={item.id}
-                onClick={() => onChangeTab(item.targetTab)}
-                className={`flex flex-col items-center justify-center gap-1 py-2 px-0.5 rounded-2xl transition-all cursor-pointer active:scale-95 min-h-[58px] ${
-                  item.isActive
-                    ? 'text-amber-200 bg-gradient-to-t from-emerald-900 to-teal-700 shadow-sm font-black'
-                    : christmasActive
-                      ? 'text-emerald-200 hover:bg-white/10 font-bold'
-                      : 'text-emerald-800 hover:bg-emerald-50 font-bold'
-                }`}
-              >
-                <Icon
-                  className={`w-5 h-5 shrink-0 ${
-                    item.isActive
-                      ? 'text-amber-300'
-                      : christmasActive
-                        ? 'text-emerald-300'
-                        : 'text-emerald-600'
-                  }`}
-                />
-                <span className="text-[10.5px] sm:text-xs leading-none whitespace-nowrap">
-                  {item.label}
-                </span>
-              </button>
-            );
-          }
+          const activeClasses =
+            item.tone === 'store'
+              ? 'bg-emerald-600 text-white font-black shadow-xs'
+              : item.tone === 'exchange'
+                ? 'bg-emerald-50 text-emerald-700 font-black'
+                : christmasActive
+                  ? 'bg-amber-400 text-slate-950 font-black'
+                  : 'bg-slate-900 text-white font-black shadow-xs';
 
-          if (item.isExchange) {
-            return (
-              <button
-                type="button"
-                key={item.id}
-                onClick={() => onChangeTab(item.targetTab)}
-                className={`relative flex flex-col items-center justify-center gap-1 py-2 px-0.5 rounded-2xl transition-all cursor-pointer active:scale-95 min-h-[58px] ${
-                  item.isActive
-                    ? 'text-emerald-950 bg-gradient-to-t from-emerald-300 to-teal-200 shadow-sm font-black'
-                    : christmasActive
-                      ? 'text-emerald-200 hover:bg-white/10 font-bold'
-                      : 'text-emerald-800 hover:bg-emerald-50 font-bold'
-                }`}
-              >
-                <Icon
-                  className={`w-5 h-5 shrink-0 ${
-                    item.isActive
-                      ? 'text-emerald-900'
-                      : christmasActive
-                        ? 'text-emerald-300'
-                        : 'text-emerald-600'
-                  }`}
-                />
-                <span className="text-[10.5px] sm:text-xs leading-none whitespace-nowrap">
-                  {item.label}
-                </span>
-              </button>
-            );
-          }
+          const idleClasses = christmasActive
+            ? 'text-slate-300 hover:text-white hover:bg-white/10 font-semibold'
+            : item.tone === 'exchange' || item.tone === 'store'
+              ? 'text-emerald-700 hover:bg-emerald-50/70 font-semibold'
+              : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100/80 font-semibold';
 
           return (
             <button
               type="button"
               key={item.id}
               onClick={() => onChangeTab(item.targetTab)}
-              className={`relative flex flex-col items-center justify-center gap-1 py-2 px-0.5 rounded-2xl transition-all cursor-pointer active:scale-95 min-h-[58px] ${
-                item.isActive
-                  ? christmasActive
-                    ? 'text-red-950 bg-gradient-to-t from-amber-300 to-yellow-200 shadow-sm font-black'
-                    : 'text-amber-950 bg-gradient-to-t from-amber-200 to-amber-100 shadow-sm font-black'
-                  : christmasActive
-                    ? 'text-rose-100/90 hover:text-white hover:bg-white/10 font-bold'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-amber-50 font-bold'
+              className={`relative flex flex-col items-center justify-center gap-1 py-2 px-0.5 rounded-xl transition-all cursor-pointer active:scale-95 min-h-[54px] ${
+                item.isActive ? activeClasses : idleClasses
               }`}
             >
               {item.showGiftDot && (
-                <span className="absolute top-1.5 left-2 w-2.5 h-2.5 rounded-full bg-rose-500 border-2 border-white" />
+                <span className="absolute top-1.5 left-2 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-white" />
               )}
-              <Icon
-                className={`w-5 h-5 shrink-0 ${
-                  item.isActive ? (christmasActive ? 'text-red-700' : 'text-amber-600') : ''
-                }`}
-              />
-              <span className="text-[9.5px] sm:text-[11px] leading-none whitespace-nowrap">
+              <Icon className="w-[19px] h-[19px] shrink-0" />
+              <span className="text-[9.5px] sm:text-[10.5px] leading-none whitespace-nowrap">
                 {item.label}
               </span>
             </button>
