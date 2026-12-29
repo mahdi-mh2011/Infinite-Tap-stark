@@ -285,7 +285,7 @@ export const RealisticEggHatch: React.FC<RealisticEggHatchProps> = ({
 
   const crackStatusText = (() => {
     if (isShattering) return 'انكسرت القشرة بالكامل! يخرج الـ Pet...';
-    if (step === 0) return 'اضغط على البيضة لبدء كسر القشرة';
+    if (step === 0) return 'اضغط على الصندوق لبدء الفتح';
     if (step === 1) return 'تصدّع سطحي في موضع الضربة!';
     if (step === 2) return 'تتوسع الشقوق وتتساقط قطع القشرة!';
     if (step === 3) return 'ثقب عميق يتكوّن وضوء داخلي يتسرّب!';
@@ -319,7 +319,7 @@ export const RealisticEggHatch: React.FC<RealisticEggHatchProps> = ({
           if (e.detail === 0) triggerCrack();
         }}
         onContextMenu={(e) => e.preventDefault()}
-        aria-label="كسر البيضة"
+        aria-label="فتح الصندوق"
         className={`tap-zone relative w-[208px] h-[232px] mx-auto my-1 rounded-3xl flex items-center justify-center cursor-pointer outline-none bg-gradient-to-b from-amber-100/70 via-white/40 to-amber-200/80 border-2 border-amber-300/80 shadow-inner overflow-visible ${
           wobbleKey > 0 && step >= 3 ? 'animate-card-micro-shake' : ''
         }`}

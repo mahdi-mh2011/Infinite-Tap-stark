@@ -1397,8 +1397,9 @@ export async function sendTransferToFriend(params: {
   senderStarkId: string;
   senderName: string;
   recipientStarkId: string;
-  type: 'cash' | 'infinity_tab_one';
+  type: 'cash' | 'pet' | 'infinity_tab_one';
   cashAmount?: number;
+  petInstanceId?: string;
   subscriptionDuration?: SubscriptionDurationKey;
   isAdminSender?: boolean;
 }): Promise<{
@@ -1406,9 +1407,6 @@ export async function sendTransferToFriend(params: {
   nextSenderCash: number;
   nextSenderPets: PetInstance[];
 }> {
-  if ((params.type as string) === 'pet') {
-    throw new Error('تم إلغاء تحويل البتات بين الأصدقاء؛ يمكنك بيعها وشراءها من سوق البتات بدلاً من ذلك.');
-  }
   const cleanRecipientStarkId = String(params.recipientStarkId || '').trim();
   if (!isValidStarkId(cleanRecipientStarkId)) {
     throw new Error('يرجى إدخال معرف STARK مكون من 6 أرقام صحيحة.');
@@ -1456,12 +1454,15 @@ export async function sendTransferToFriend(params: {
       const currentPets = Array.isArray(senderData.pets)
         ? (senderData.pets as PetInstance[])
         : [];
+      const currentEquipped = Array.isArray(senderData.equippedPetIds)
+        ? (senderData.equippedPetIds as string[])
+        : [];
 
       const safeSenderName = sanitizeDisplayName(params.senderName);
       let nextCash = currentCash;
-      const nextPets = currentPets;
+      let nextPets = currentPets;
       let sentCashAmount = 0;
-      const sentPet: PetInstance | null = null;
+      let sentPet: PetInstance | null = null;
       let sentDuration: SubscriptionDurationKey | undefined;
 
       if (params.type === 'cash') {
@@ -1476,6 +1477,43 @@ export async function sendTransferToFriend(params: {
         nextCash = Math.max(0, Math.round((currentCash - cleanAmount) * 100) / 100);
         tx.update(senderRef, {
           cash: nextCash,
+          updatedAt: serverTimestamp(),
+        });
+      } else if (params.type === 'pet') {
+        const targetId = String(params.petInstanceId || '').trim();
+        if (!targetId) {
+          throw new Error('اختر البت الذي تريد إرساله أولاً.');
+        }
+        if (currentEquipped.includes(targetId)) {
+          throw new Error('لا يمكنك إرسال بت مجهّز حالياً. ألغِ تجهيزه أولاً.');
+        }
+        const targetIndex = currentPets.findIndex((p) => p.instanceId === targetId);
+        if (targetIndex < 0) {
+          throw new Error('لم يتم العثور على هذا البت في حسابك.');
+        }
+        const rawTarget = currentPets[targetIndex];
+        sentPet = {
+          instanceId: String(rawTarget.instanceId || '').slice(0, 64),
+          petId: String(rawTarget.petId || '').slice(0, 64),
+          isGolden: Boolean(rawTarget.isGolden),
+          obtainedAt:
+            typeof rawTarget.obtainedAt === 'number' && Number.isFinite(rawTarget.obtainedAt)
+              ? rawTarget.obtainedAt
+              : Date.now(),
+        };
+        nextPets = currentPets
+          .filter((_, idx) => idx !== targetIndex)
+          .map((p) => ({
+            instanceId: String(p.instanceId || '').slice(0, 64),
+            petId: String(p.petId || '').slice(0, 64),
+            isGolden: Boolean(p.isGolden),
+            obtainedAt:
+              typeof p.obtainedAt === 'number' && Number.isFinite(p.obtainedAt)
+                ? p.obtainedAt
+                : Date.now(),
+          }));
+        tx.update(senderRef, {
+          pets: nextPets,
           updatedAt: serverTimestamp(),
         });
       } else {

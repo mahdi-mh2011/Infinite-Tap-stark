@@ -364,12 +364,12 @@ export const EggHatchModal: React.FC<EggHatchModalProps> = ({
 
   const cueText =
     tapCount === 0
-      ? 'اضغط على البيضة لكسر القشرة!'
+      ? 'اضغط على الصندوق لفتحه!'
       : tapCount === 1
         ? 'ظهرت شقوق خفيفة! اضغط مرة أخرى!'
         : tapCount === 2
           ? 'النور يتسرّب من الداخل! ضغطة أخيرة!'
-          : 'مبروك! فقست البيضة!';
+          : 'مبروك! تم فتح الصندوق!';
 
   const progressPct = Math.min(100, (tapCount / TOTAL_HATCH_TAPS) * 100);
 
@@ -384,7 +384,7 @@ export const EggHatchModal: React.FC<EggHatchModalProps> = ({
       }}
       role="dialog"
       aria-modal="true"
-      aria-label={isRevealed ? 'تم تفقيس البيضة' : `تفقيس ${tier.nameAr}`}
+      aria-label={isRevealed ? 'تم فتح الصندوق' : `فتح ${tier.nameAr}`}
     >
       {/* Brief 120ms bright golden-white flash overlay on shatter */}
       {showFlash && (
@@ -603,7 +603,7 @@ export const EggHatchModal: React.FC<EggHatchModalProps> = ({
                 if (e.detail === 0) handleEggTap();
               }}
               onContextMenu={(e) => e.preventDefault()}
-              aria-label="اضغط على البيضة لكسر القشرة"
+              aria-label="اضغط على الصندوق لفتحه"
               className="tap-zone relative z-20 w-[196px] h-[220px] flex items-center justify-center cursor-pointer outline-none bg-transparent border-0"
             >
               <div
@@ -816,7 +816,7 @@ export const EggHatchModal: React.FC<EggHatchModalProps> = ({
               className="min-h-[48px] w-full rounded-2xl bg-gradient-to-b from-amber-300 via-amber-400 to-amber-500 hover:brightness-105 active:translate-y-0.5 active:scale-[0.98] text-slate-950 font-black text-sm border-b-4 border-amber-700 shadow-md transition cursor-pointer disabled:opacity-60"
             >
               {isSplitting
-                ? 'جاري فتح البيضة...'
+                ? 'جاري فتح الصندوق...'
                 : tapCount === 0
                   ? 'اضغط هنا لكسر القشرة'
                   : tapCount === 1

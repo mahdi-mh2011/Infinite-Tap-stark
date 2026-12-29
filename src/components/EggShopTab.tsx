@@ -82,8 +82,8 @@ export const EggShopTab: React.FC<EggShopTabProps> = ({
         <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-amber-500/20 to-purple-500/20 border border-amber-500/30 flex items-center justify-center mx-auto mb-3 text-amber-400">
           <ShoppingBag className="w-6 h-6" />
         </div>
-        <h2 className="text-lg font-bold text-white">متجر البيض والأساطير</h2>
-        <p className="text-xs text-slate-400 mt-1">اشترِ البيض الأربع وافقسه لاكتشاف حيوانات STARK النادرة!</p>
+        <h2 className="text-lg font-bold text-white">متجر الصناديق والأساطير</h2>
+        <p className="text-xs text-slate-400 mt-1">اشترِ الصناديق الأربعة وافتحها لاكتشاف حيوانات STARK النادرة!</p>
       </div>
 
       {/* Egg Tiers Grid */}
@@ -168,9 +168,9 @@ export const EggShopTab: React.FC<EggShopTabProps> = ({
               <X className="w-5 h-5" />
             </button>
 
-            <h3 className="text-base font-bold text-white mb-1">فقس {selectedTierForHatch.nameAr}</h3>
+            <h3 className="text-base font-bold text-white mb-1">فتح {selectedTierForHatch.nameAr}</h3>
             <p className="text-xs text-slate-400 mb-4">
-              {hatchStep < 3 ? 'اضغط على البيضة 3 مرات لكسرها!' : 'مبروك! لقد فقست حيواناً أسطورياً جديداً!'}
+              {hatchStep < 3 ? 'اضغط على الصندوق 3 مرات لفتحه!' : 'مبروك! لقد فتحت صندوقاً وحصلت على بت جديد!'}
             </p>
 
             {/* Durability Progress Bar */}

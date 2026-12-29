@@ -6,7 +6,6 @@ import {
   AlertCircle,
   ShoppingBag,
   Infinity as InfinityIcon,
-  Volume2,
   DollarSign,
   Crown,
 } from 'lucide-react';
@@ -85,18 +84,14 @@ export const SubscriptionStatusCard: React.FC<SubscriptionStatusCardProps> = ({
         </div>
 
         {isInfinityActive && (
-          <div className="grid grid-cols-3 gap-1.5 text-[10px] font-black text-emerald-900">
-            <div className="bg-white border border-emerald-200 rounded-xl px-2 py-1.5 flex items-center justify-center gap-1">
-              <Volume2 className="w-3 h-3 text-sky-600 shrink-0" />
-              <span>صوت الشات</span>
-            </div>
+          <div className="grid grid-cols-2 gap-1.5 text-[10px] font-black text-emerald-900">
             <div className="bg-white border border-emerald-200 rounded-xl px-2 py-1.5 flex items-center justify-center gap-1">
               <Zap className="w-3 h-3 text-amber-500 shrink-0" />
               <span>تكبيس تلقائي</span>
             </div>
             <div className="bg-white border border-emerald-200 rounded-xl px-2 py-1.5 flex items-center justify-center gap-1">
               <DollarSign className="w-3 h-3 text-emerald-600 shrink-0" />
-              <span>+$1,000</span>
+              <span>+$1,000 كاش</span>
             </div>
           </div>
         )}
@@ -155,18 +150,14 @@ export const SubscriptionStatusCard: React.FC<SubscriptionStatusCardProps> = ({
           </span>
         </div>
         {isInfinityActive && (
-          <div className="grid grid-cols-3 gap-1.5 text-[10px] font-black text-emerald-900">
-            <div className="bg-white border border-emerald-200 rounded-xl px-2 py-1.5 flex items-center justify-center gap-1">
-              <Volume2 className="w-3 h-3 text-sky-600 shrink-0" />
-              <span>صوت الشات</span>
-            </div>
+          <div className="grid grid-cols-2 gap-1.5 text-[10px] font-black text-emerald-900">
             <div className="bg-white border border-emerald-200 rounded-xl px-2 py-1.5 flex items-center justify-center gap-1">
               <Zap className="w-3 h-3 text-amber-500 shrink-0" />
               <span>تكبيس تلقائي</span>
             </div>
             <div className="bg-white border border-emerald-200 rounded-xl px-2 py-1.5 flex items-center justify-center gap-1">
               <DollarSign className="w-3 h-3 text-emerald-600 shrink-0" />
-              <span>+$1,000</span>
+              <span>+$1,000 كاش</span>
             </div>
           </div>
         )}
@@ -186,7 +177,7 @@ export const SubscriptionStatusCard: React.FC<SubscriptionStatusCardProps> = ({
             <div className="text-[10px] font-bold text-rose-700">
               {effectiveInfo.expiryDateLabel
                 ? `انتهى في: ${effectiveInfo.expiryDateLabel}`
-                : 'جدّد اشتراكك للاستمرار بصوت الشات والتكبيس التلقائي'}
+                : 'جدّد اشتراكك للاستمرار بالتكبيس التلقائي ومزايا الباقة'}
             </div>
           </div>
         </div>
@@ -218,7 +209,7 @@ export const SubscriptionStatusCard: React.FC<SubscriptionStatusCardProps> = ({
               لا يوجد اشتراك {INFINITY_TAB_ONE_NAME} حالياً
             </div>
             <div className="text-[10px] font-bold text-slate-500">
-              صوت الشات + تكبيس تلقائي + $1,000 كاش (لنفسك أو لصديق عبر ID)
+              تكبيس تلقائي + $1,000 كاش فوري
             </div>
           </div>
         </div>

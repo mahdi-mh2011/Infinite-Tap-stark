@@ -3,12 +3,11 @@ import {
   ArrowRight,
   BookOpen,
   Coins,
-  Egg,
+  Package,
   Flame,
   Save,
   Shield,
   Sparkles,
-  Star,
   Trophy,
   Zap,
 } from 'lucide-react';
@@ -32,19 +31,19 @@ export const AboutGameModal: React.FC<AboutGameModalProps> = ({ isOpen, onClose 
       icon: Coins,
       iconBg: 'bg-emerald-100 text-emerald-700 border-emerald-300',
       title: 'تحويل النقاط إلى كاش',
-      desc: 'من قسم المتجر، حوّل نقاطك إلى دولارات بسعر ثابت: 100 نقطة = $1 (الحد الأدنى للتحويل 100 نقطة).',
+      desc: 'من قسم التحويل، حوّل نقاطك إلى دولارات بسعر ثابت: 100 نقطة = $1 (الحد الأدنى للتحويل 100 نقطة).',
     },
     {
-      icon: Egg,
+      icon: Package,
       iconBg: 'bg-sky-100 text-sky-700 border-sky-300',
-      title: 'البيض و Pets',
-      desc: 'تتطور البيضة المتاحة حسب مستواك (العادية Lv.1، النادرة Lv.3، بيضة النوادر والأبطال Lv.6) ولا يمكنك شراء إلا البيضة المطابقة لمستواك الحالي. كل فئة أعلى تعطي Pets أقوى بكثير!',
+      title: 'الصناديق و Pets',
+      desc: 'تتطور الصناديق المتاحة حسب مستواك (العادي Lv.1، النادر Lv.3، النوادر والأبطال Lv.6، وماين كرافت Lv.10) — كل فئة أعلى تعطي Pets أقوى بكثير!',
     },
     {
       icon: Sparkles,
       iconBg: 'bg-purple-100 text-purple-700 border-purple-300',
       title: 'مختبر الدمج الذهبي',
-      desc: 'اجمع 3 Pets متطابقة غير مجهزة وادمجها معاً لصناعة نسخة ذهبية أقوى بـ 3 أضعاف (×3 قوة). كما يمكنك بيع الـ Pets الإضافية واسترداد 25% من قيمتها.',
+      desc: 'اجمع 3 Pets متطابقة غير مجهزة وادمجها معاً لصناعة نسخة ذهبية أقوى بـ 3 أضعاف (×3 قوة).',
     },
     {
       icon: Trophy,
@@ -61,7 +60,7 @@ export const AboutGameModal: React.FC<AboutGameModalProps> = ({ isOpen, onClose 
   ];
 
   const tips = [
-    'ابدأ بجمع أول 1,000 نقطة لتحويلها إلى $10 وفتح أول بيضة.',
+    'ابدأ بجمع أول 1,000 نقطة لتحويلها إلى $10 وفتح أول صندوق.',
     'جهّز أقوى 4 Pets (تُفتح الخانات عند Lv.1 و Lv.2 و Lv.4 و Lv.7) لرفع مضاعف النقر إلى أقصى حد.',
     'استخدم وضع الأداء العالي من الإعدادات إذا أردت سرعة أعلى على هاتفك.',
   ];
@@ -100,7 +99,7 @@ export const AboutGameModal: React.FC<AboutGameModalProps> = ({ isOpen, onClose 
               <span>Infinite Tap</span>
             </div>
             <p className="text-xs font-bold text-slate-700 leading-relaxed">
-              لعبة نقر وتطوير سريعة وممتعة مصممة للهاتف. اكسب النقاط بالضغط، حوّلها إلى كاش، افتح البيض، واجمع أقوى Pets لتصل إلى قمة دوريات STARK!
+              لعبة نقر وتطوير سريعة وممتعة مصممة للهاتف. اكسب النقاط بالضغط، حوّلها إلى كاش، افتح الصناديق، واجمع أقوى Pets لتصل إلى قمة دوريات STARK!
             </p>
           </div>
 
@@ -137,20 +136,31 @@ export const AboutGameModal: React.FC<AboutGameModalProps> = ({ isOpen, onClose 
               ))}
             </ul>
           </div>
-          {/* Official Developed By / الشركة المصنّعة Card */}
+          {/* Official Made by Stark Company Card */}
           <div className="pt-2.5 border-t-2 border-amber-300">
-            <div className="bg-white border border-amber-300 rounded-2xl py-2 px-3 flex flex-col items-center text-center shadow-sm">
-              <span className="text-[10px] font-bold text-amber-800">
-                الشركة المصنّعة • Developed By
+            <div className="bg-slate-950 border-2 border-amber-400 rounded-2xl py-3.5 px-4 flex flex-col items-center text-center shadow-md space-y-1">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-black text-amber-300 tracking-wide">
+                  Infinite Tap
+                </span>
+                <span
+                  dir="ltr"
+                  className="text-[10px] font-black font-mono px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-200 border border-amber-400/40"
+                >
+                  v2.1
+                </span>
+              </div>
+              <span
+                dir="ltr"
+                className="text-sm font-black tracking-wide text-white"
+              >
+                Made by Stark Company
               </span>
-              <span className="text-xs font-black tracking-wider text-slate-900 mt-0.5">
-                STARK
+              <span className="text-[10.5px] font-bold text-slate-300">
+                تم التصنيع من قبل شركة ستارك
               </span>
-              <p className="text-[11px] font-bold text-slate-700 leading-snug">
-                تم التطوير من قبل شركة STARK
-              </p>
-              <span className="text-[9px] font-semibold text-slate-500 mt-0.5">
-                © STARK • جميع الحقوق محفوظة
+              <span dir="ltr" className="text-[9.5px] font-semibold text-slate-400 pt-0.5">
+                © Stark Company · All Rights Reserved
               </span>
             </div>
           </div>

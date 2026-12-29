@@ -1,7 +1,7 @@
 import React from 'react';
-import { Home, Egg, Award, Trophy, Store, Coins } from 'lucide-react';
+import { Home, Package, Award, Trophy, Store, Coins, Users } from 'lucide-react';
 
-export type AppTab = 'home' | 'exchange' | 'shop' | 'sell' | 'pets' | 'rank' | 'store';
+export type AppTab = 'home' | 'exchange' | 'shop' | 'pets' | 'friends' | 'rank' | 'store';
 
 interface NavbarProps {
   activeTab: AppTab;
@@ -17,7 +17,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   christmasActive = false,
 }) => {
   const navItems: {
-    id: 'home' | 'exchange' | 'market' | 'pets' | 'rank' | 'store';
+    id: 'home' | 'exchange' | 'market' | 'pets' | 'friends' | 'rank' | 'store';
     targetTab: AppTab;
     label: string;
     icon: React.ComponentType<{ className?: string }>;
@@ -43,10 +43,10 @@ export const Navbar: React.FC<NavbarProps> = ({
     },
     {
       id: 'market',
-      targetTab: activeTab === 'sell' ? 'sell' : 'shop',
-      label: 'البيض',
-      icon: Egg,
-      isActive: activeTab === 'shop' || activeTab === 'sell',
+      targetTab: 'shop',
+      label: 'الصناديق',
+      icon: Package,
+      isActive: activeTab === 'shop',
     },
     {
       id: 'pets',
@@ -56,12 +56,19 @@ export const Navbar: React.FC<NavbarProps> = ({
       isActive: activeTab === 'pets',
     },
     {
+      id: 'friends',
+      targetTab: 'friends',
+      label: 'أصدقاء',
+      icon: Users,
+      isActive: activeTab === 'friends',
+      showGiftDot: pendingGiftsCount > 0,
+    },
+    {
       id: 'rank',
       targetTab: 'rank',
       label: 'الترتيب',
       icon: Trophy,
       isActive: activeTab === 'rank',
-      showGiftDot: pendingGiftsCount > 0,
     },
     {
       id: 'store',
@@ -81,7 +88,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           : 'bg-[#FFFBEB]/95 border-amber-300/80 shadow-[0_-4px_18px_rgba(245,158,11,0.14)]'
       }`}
     >
-      <div className="grid grid-cols-6 gap-1 max-w-[780px] mx-auto">
+      <div className="grid grid-cols-7 gap-0.5 max-w-[780px] mx-auto">
         {navItems.map((item) => {
           const Icon = item.icon;
 
@@ -168,7 +175,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   item.isActive ? (christmasActive ? 'text-red-700' : 'text-amber-600') : ''
                 }`}
               />
-              <span className="text-[10.5px] sm:text-xs leading-none whitespace-nowrap">
+              <span className="text-[9.5px] sm:text-[11px] leading-none whitespace-nowrap">
                 {item.label}
               </span>
             </button>

@@ -173,7 +173,7 @@ export const ExchangeTab: React.FC<ExchangeTabProps> = ({
             className="flex items-center gap-1 bg-amber-400 hover:bg-amber-300 active:scale-95 border border-amber-500 text-slate-950 px-2.5 py-1 rounded-xl text-[11px] font-black transition cursor-pointer shrink-0"
           >
             <Sparkles className="w-3.5 h-3.5 text-amber-900" />
-            <span>شراء البيض</span>
+            <span>شراء الصناديق</span>
           </button>
         </div>
 
@@ -183,7 +183,7 @@ export const ExchangeTab: React.FC<ExchangeTabProps> = ({
             <span>قائمة تحويل النقاط إلى فلوس</span>
           </h2>
           <p className="text-[11px] font-bold text-emerald-100 mt-0.5">
-            حوّل نقاط التكبيس فوراً إلى رصيد دولارات لشراء البيض وتطوير حيواناتك
+            حوّل نقاط التكبيس فوراً إلى رصيد دولارات لفتح الصناديق وتطوير حيواناتك
           </p>
         </div>
       </div>
@@ -464,7 +464,7 @@ export const ExchangeTab: React.FC<ExchangeTabProps> = ({
         <ul className="space-y-1 list-disc list-inside text-[10.5px] font-bold text-slate-600 pr-1">
           <li>رتبتك ومستواك في الترتيب لا ينقصان أبداً عند تحويل النقاط إلى كاش.</li>
           <li>سعر التحويل دقيق وثابت: كل 100 نقطة تساوي دولاراً واحداً ($1).</li>
-          <li>استخدم الكاش لشراء بيضات البتات النادرة أو إرسال الهدايا للأصدقاء.</li>
+          <li>استخدم الكاش لشراء وفتح صناديق البتات النادرة وتطوير قوتك.</li>
         </ul>
       </div>
     </div>

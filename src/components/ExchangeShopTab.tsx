@@ -1,61 +1,33 @@
 import React, { useRef, useState } from 'react';
 import { EGG_TIERS, PET_DEFINITIONS, rollEgg, getTierPowerRange } from '../data/pets';
-import { EggTier, PetDefinition, PetInstance } from '../types';
+import { EggTier, PetDefinition } from '../types';
 import { LevelInfo } from '../utils/level';
-import { MarketListingRecord } from '../utils/petMarket';
 import { Pet3DIcon } from './Pet3DIcon';
-import { PetMarketPanel } from './PetMarketPanel';
-import { StarkVaultModal } from './StarkVaultModal';
-import { Egg, Sparkles, DollarSign, ArrowRight, Lock, Trophy } from 'lucide-react';
+import { EggHatchModal } from './EggHatchModal';
+import { Package, Sparkles, DollarSign, ArrowRight, Lock, Trophy } from 'lucide-react';
 import { soundManager } from '../utils/audio';
 import { getChristmasCountdown, isChristmasEventActive } from '../utils/events';
 
 interface ExchangeShopTabProps {
-  mode: 'buy' | 'sell';
-  isSignedIn: boolean;
-  currentUid: string | null;
   cash: number;
   levelInfo: LevelInfo;
-  pets: PetInstance[];
-  equippedPetIds: string[];
   soundEnabled: boolean;
   hapticEnabled?: boolean;
   onPurchaseEgg: (tier: EggTier, hatchedPet: PetDefinition, instanceId: string) => void;
   onEquipPetInstance: (instanceId: string) => void;
-  onSellPet: (instanceId: string, cashRefund: number) => void;
-  onOpenAccount: () => void;
-  onCreateMarketListing: (petInstanceId: string, priceCash: number) => Promise<void>;
-  onCancelMarketListing: (listingId: string) => Promise<void>;
-  onBuyMarketListing: (listing: MarketListingRecord) => Promise<void>;
-  onClaimMarketPayout: (listingId: string) => Promise<void>;
-  onShareUnlockedPet?: (pet: PetDefinition) => void;
   onBackToHome: () => void;
-  onGoToBuyEggs: () => void;
 }
 
 const TIER_ORDER = ['common', 'rare', 'mythic', 'minecraft', 'minecraft_pro', 'anime', 'christmas'];
 
 export const ExchangeShopTab: React.FC<ExchangeShopTabProps> = ({
-  mode,
-  isSignedIn,
-  currentUid,
   cash,
   levelInfo,
-  pets,
-  equippedPetIds,
   soundEnabled,
   hapticEnabled = true,
   onPurchaseEgg,
   onEquipPetInstance,
-  onSellPet,
-  onOpenAccount,
-  onCreateMarketListing,
-  onCancelMarketListing,
-  onBuyMarketListing,
-  onClaimMarketPayout,
-  onShareUnlockedPet,
   onBackToHome,
-  onGoToBuyEggs,
 }) => {
   const [eggFilter, setEggFilter] = useState<'all' | 'unlocked'>('all');
 
@@ -134,17 +106,15 @@ export const ExchangeShopTab: React.FC<ExchangeShopTabProps> = ({
         </div>
       </div>
 
-      {mode === 'buy' ? (
-        <>
-          {/* Compact Level Card + Quick Filter */}
-          <div className="bg-white border-2 border-amber-400 rounded-3xl p-3 mb-3 shadow-sm space-y-2.5">
+      {/* Compact Level Card + Quick Filter */}
+      <div className="bg-white border-2 border-amber-400 rounded-3xl p-3 mb-3 shadow-sm space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <div className="w-9 h-9 rounded-2xl bg-amber-400 border border-amber-500 flex items-center justify-center text-slate-950 shrink-0">
-                  <Egg className="w-4 h-4" />
+                  <Package className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
-                  <h2 className="text-xs font-black text-slate-900 leading-tight">متجر البيض</h2>
+                  <h2 className="text-xs font-black text-slate-900 leading-tight">متجر الصناديق</h2>
                   <p className="text-[10px] font-bold text-slate-600 truncate">
                     مرتب من الحدث والأرخص للأقوى
                   </p>
@@ -247,19 +217,19 @@ export const ExchangeShopTab: React.FC<ExchangeShopTabProps> = ({
                         ? `🎄 حدث الكرسمس · ينتهي 1 يناير (${xmasCountdown?.days ?? 0}ي)`
                         : isAnimeTier
                         ? !isLocked
-                          ? 'بيضة الأنمي (Lv.25+) • دراغنبول ولوفي وزورو 1%–3%'
-                          : `تُفتح عند المستوى ${reqLevel} (الأنمي)`
+                          ? 'صندوق الأنمي (Lv.25+) • دراغنبول ولوفي وزورو 1%–3%'
+                          : `يُفتح عند المستوى ${reqLevel} (الأنمي)`
                         : isMinecraftProTier
                         ? !isLocked
-                          ? 'ماين كرافت الاحترافية (Lv.25+) • إندرمان/واردين/تنين 1%–3%'
-                          : `تُفتح عند المستوى ${reqLevel} (الماين الاحترافية)`
+                          ? 'ماين كرافت الأقصى (Lv.25+) • إندرمان/واردين/تنين 1%–3%'
+                          : `يُفتح عند المستوى ${reqLevel} (الماين الأقصى)`
                         : isMinecraftTier
                         ? !isLocked
-                          ? 'بيضة ماين كرافت (Lv.10+) • ستيف 5% نادر جداً'
-                          : `تُفتح عند المستوى ${reqLevel} (الماسي)`
+                          ? 'صندوق ماين كرافت (Lv.10+) • ستيف 5% نادر جداً'
+                          : `يُفتح عند المستوى ${reqLevel} (الماسي)`
                         : !isLocked
-                        ? `متاحة للشراء (Lv.${levelInfo.level})`
-                        : `تُفتح عند المستوى ${reqLevel}`}
+                        ? `متاح للشراء (Lv.${levelInfo.level})`
+                        : `يُفتح عند المستوى ${reqLevel}`}
                     </span>
                     <span className="text-[10px] font-mono font-black text-amber-800 bg-white/80 border border-amber-300 px-2 py-0.5 rounded-lg shrink-0">
                       {getTierPowerRange(tier.id)}
@@ -282,7 +252,7 @@ export const ExchangeShopTab: React.FC<ExchangeShopTabProps> = ({
                           ? '🐉'
                           : isMinecraftTier
                           ? '🟩'
-                          : '🥚'}
+                          : '🎁'}
                       </div>
                       <div className="min-w-0">
                         <h3 className="text-xs font-black text-slate-900 truncate">{tier.nameAr}</h3>
@@ -319,7 +289,7 @@ export const ExchangeShopTab: React.FC<ExchangeShopTabProps> = ({
                       {isLocked ? (
                         <>
                           <Lock className="w-3 h-3" />
-                          <span>مغلقة</span>
+                          <span>مغلق</span>
                         </>
                       ) : (
                         <>
@@ -397,29 +367,10 @@ export const ExchangeShopTab: React.FC<ExchangeShopTabProps> = ({
               );
             })}
           </div>
-        </>
-      ) : (
-        /* Player-to-Player Pet Marketplace + Quick NPC 25% Sell */
-        <PetMarketPanel
-          isSignedIn={isSignedIn}
-          currentUid={currentUid}
-          cash={cash}
-          pets={pets}
-          equippedPetIds={equippedPetIds}
-          soundEnabled={soundEnabled}
-          onOpenAccount={onOpenAccount}
-          onGoToBuyEggs={onGoToBuyEggs}
-          onCreateListing={onCreateMarketListing}
-          onCancelListing={onCancelMarketListing}
-          onBuyListing={onBuyMarketListing}
-          onClaimPayout={onClaimMarketPayout}
-          onQuickSellPet={onSellPet}
-        />
-      )}
 
-      {/* Cinematic STARK Vault Reveal Sequence (already purchased & saved!) */}
+      {/* Classic Tap-to-Hatch Egg Modal */}
       {selectedTierForHatch && newlyHatchedPet && (
-        <StarkVaultModal
+        <EggHatchModal
           isOpen={true}
           tier={selectedTierForHatch}
           pet={newlyHatchedPet}
@@ -427,11 +378,6 @@ export const ExchangeShopTab: React.FC<ExchangeShopTabProps> = ({
           hapticEnabled={hapticEnabled}
           onEquipNow={handleEquipAndClose}
           onKeepInBag={closeModal}
-          onRevealComplete={() => {
-            if (newlyHatchedPet) {
-              onShareUnlockedPet?.(newlyHatchedPet);
-            }
-          }}
         />
       )}
     </div>

@@ -45,7 +45,7 @@ export const PET_DEFINITIONS: PetDefinition[] = [
     rarity: 'common',
     tapMultiplier: 5.0,
     cpsBonus: 0,
-    description: 'أندر Pet في بيضة $10 بقوة ×5.',
+    description: 'أندر Pet في صندوق $10 بقوة ×5.',
     emoji: '🐺',
     fluent3dUrl:
       'https://raw.githubusercontent.com/microsoft/fluentui-emoji/main/assets/Wolf/3D/wolf_3d.png',
@@ -81,7 +81,7 @@ export const PET_DEFINITIONS: PetDefinition[] = [
     rarity: 'rare',
     tapMultiplier: 15.7,
     cpsBonus: 0,
-    description: 'أندر Pet في بيضة $50 بقوة ×15.7.',
+    description: 'أندر Pet في صندوق $50 بقوة ×15.7.',
     emoji: '👑',
     fluent3dUrl: 'custom:golden_lion',
   },
@@ -129,7 +129,7 @@ export const PET_DEFINITIONS: PetDefinition[] = [
     rarity: 'minecraft',
     tapMultiplier: 48.0,
     cpsBonus: 0,
-    description: 'سلايم ماين كرافت المكعب القوي يتفوق على بيضة $500 بقوة ×48.0 لكل نقرة.',
+    description: 'سلايم ماين كرافت المكعب القوي يتفوق على صندوق $500 بقوة ×48.0 لكل نقرة.',
     emoji: '🟩',
     fluent3dUrl: 'custom:minecraft_slime',
   },
@@ -162,7 +162,7 @@ export const PET_DEFINITIONS: PetDefinition[] = [
     rarity: 'minecraft',
     tapMultiplier: 80.0,
     cpsBonus: 0,
-    description: 'بطل ماين كرافت الأسطوري! يظهر بنسبة 5% من بيضة ماين كرافت بقوة ×80.0!',
+    description: 'بطل ماين كرافت الأسطوري! يظهر بنسبة 5% من صندوق ماين كرافت بقوة ×80.0!',
     emoji: '⛏️',
     fluent3dUrl: 'custom:minecraft_steve',
   },
@@ -175,7 +175,7 @@ export const PET_DEFINITIONS: PetDefinition[] = [
     rarity: 'minecraft_pro',
     tapMultiplier: 88.0,
     cpsBonus: 0,
-    description: 'مقاتل الزومبي من بيضة ماين كرافت القصوى ($3,000) بقوة ×88.0.',
+    description: 'مقاتل الزومبي من صندوق ماين كرافت الأقصى ($3,000) بقوة ×88.0.',
     emoji: '🧟',
     fluent3dUrl: 'custom:minecraft_zombie',
   },
@@ -300,7 +300,7 @@ export const PET_DEFINITIONS: PetDefinition[] = [
     rarity: 'christmas',
     tapMultiplier: 25.5,
     cpsBonus: 0,
-    description: 'حلوى الكرسمس الدافئة بقوة بيضة $500 — تمنح ×25.5 لكل نقرة!',
+    description: 'حلوى الكرسمس الدافئة بقوة صندوق $500 — تمنح ×25.5 لكل نقرة!',
     emoji: '🍪',
     fluent3dUrl: 'custom:xmas_gingerbread',
   },
@@ -333,7 +333,7 @@ export const PET_DEFINITIONS: PetDefinition[] = [
     rarity: 'christmas',
     tapMultiplier: 45.0,
     cpsBonus: 0,
-    description: 'نجم حدث الكرسمس! بابا نويل الأسطوري بقوة ×45.0 مثل أقوى بت في بيضة $500!',
+    description: 'نجم حدث الكرسمس! بابا نويل الأسطوري بقوة ×45.0 مثل أقوى بت في صندوق $500!',
     emoji: '🎅',
     fluent3dUrl: 'custom:xmas_santa',
   },
@@ -370,8 +370,8 @@ export const VALID_PET_ID_SET = new Set(PET_DEFINITIONS.map((p) => p.id));
 export const EGG_TIERS: EggTier[] = [
   {
     id: 'christmas',
-    nameAr: 'بيضة الكرسمس الملكية 🎄',
-    nameEn: 'Christmas Royal Egg',
+    nameAr: 'صندوق الكرسمس الملكي 🎄',
+    nameEn: 'Christmas Royal Box',
     priceCash: 500,
     pricePoints: 50000,
     requiredLevel: 1,
@@ -389,8 +389,8 @@ export const EGG_TIERS: EggTier[] = [
   },
   {
     id: 'common',
-    nameAr: 'البيضة العادية',
-    nameEn: 'Common Egg',
+    nameAr: 'الصندوق العادي',
+    nameEn: 'Common Box',
     priceCash: 10,
     pricePoints: 1000,
     requiredLevel: 1,
@@ -406,8 +406,8 @@ export const EGG_TIERS: EggTier[] = [
   },
   {
     id: 'rare',
-    nameAr: 'البيضة النادرة',
-    nameEn: 'Rare Egg',
+    nameAr: 'الصندوق النادر',
+    nameEn: 'Rare Box',
     priceCash: 50,
     pricePoints: 5000,
     requiredLevel: 3,
@@ -423,8 +423,8 @@ export const EGG_TIERS: EggTier[] = [
   },
   {
     id: 'mythic',
-    nameAr: 'بيضة النوادر والأبطال',
-    nameEn: 'Rare Heroes Egg',
+    nameAr: 'صندوق النوادر والأبطال',
+    nameEn: 'Rare Heroes Box',
     priceCash: 500,
     pricePoints: 50000,
     requiredLevel: 6,
@@ -440,8 +440,8 @@ export const EGG_TIERS: EggTier[] = [
   },
   {
     id: 'minecraft',
-    nameAr: 'بيضة ماين كرافت الأسطورية',
-    nameEn: 'Minecraft Legend Egg',
+    nameAr: 'صندوق ماين كرافت الأسطوري',
+    nameEn: 'Minecraft Legend Box',
     priceCash: 2000,
     pricePoints: 200000,
     requiredLevel: 10,
@@ -458,8 +458,8 @@ export const EGG_TIERS: EggTier[] = [
   },
   {
     id: 'minecraft_pro',
-    nameAr: 'بيضة ماين كرافت القصوى 🐉',
-    nameEn: 'Minecraft Ultimate Egg',
+    nameAr: 'صندوق ماين كرافت الأقصى 🐉',
+    nameEn: 'Minecraft Ultimate Box',
     priceCash: 3000,
     pricePoints: 300000,
     requiredLevel: 25,
@@ -476,8 +476,8 @@ export const EGG_TIERS: EggTier[] = [
   },
   {
     id: 'anime',
-    nameAr: 'بيضة الأنمي: دراغون بول وون بيس 🔥',
-    nameEn: 'Anime Legends Egg',
+    nameAr: 'صندوق الأنمي: دراغون بول وون بيس 🔥',
+    nameEn: 'Anime Legends Box',
     priceCash: 3000,
     pricePoints: 300000,
     requiredLevel: 25,
@@ -506,7 +506,7 @@ export const INITIAL_QUESTS: QuestItem[] = [
   },
   {
     id: 'quest_2',
-    title: 'فقس بيضة واحدة على الأقل',
+    title: 'افتح صندوقاً واحداً على الأقل',
     rewardType: 'cash',
     rewardAmount: 10,
     targetCount: 1,
@@ -527,10 +527,10 @@ export const INITIAL_QUESTS: QuestItem[] = [
 // Kept for backward compatibility with Header / legacy imports (level-based leagues are in utils/level.ts)
 export const LEAGUES = [
   { name: 'برونز (Bronze)', minPoints: 0, color: 'text-amber-800 bg-amber-100' },
-  { name: 'فضة (Silver)', minPoints: 20000, color: 'text-slate-700 bg-slate-200' },
-  { name: 'ذهب (Gold)', minPoints: 250000, color: 'text-yellow-900 bg-yellow-300' },
-  { name: 'ألماسي (Diamond)', minPoints: 2500000, color: 'text-sky-900 bg-sky-200' },
-  { name: 'أسطوري STARK', minPoints: 10000000, color: 'text-purple-900 bg-purple-200' },
+  { name: 'فضة (Silver)', minPoints: 250000, color: 'text-slate-700 bg-slate-200' },
+  { name: 'ذهب (Gold)', minPoints: 5000000, color: 'text-yellow-900 bg-yellow-300' },
+  { name: 'ألماسي (Diamond)', minPoints: 100000000, color: 'text-sky-900 bg-sky-200' },
+  { name: 'أسطوري STARK', minPoints: 1000000000, color: 'text-purple-900 bg-purple-200' },
 ];
 
 export function getRarityLabel(rarity: string): { label: string; bg: string; text: string } {
@@ -705,7 +705,7 @@ export function validateFusionSelection(
   if (sacrificedPets.some((p) => FUSION_EXCLUSIVE_TOP_IDS.has(p.petId))) {
     return {
       ok: false,
-      reason: 'ميصير! هذه الشخصيات الأسطورية النادرة (1%-3%) خاصة ببيض المستوى 25 فقط.',
+      reason: 'ميصير! هذه الشخصيات الأسطورية النادرة (1%-3%) خاصة بصناديق المستوى 25 فقط.',
     };
   }
 
@@ -729,7 +729,7 @@ export function validateFusionSelection(
   if (basePetId === 'minecraft_creeper') {
     return {
       ok: false,
-      reason: 'ميصير! ستيف لا يخرج من الدمج — يُفتح حصرياً من بيضة ماين كرافت ($2,000 بنسبة 5%).',
+      reason: 'ميصير! ستيف لا يخرج من الدمج — يُفتح حصرياً من صندوق ماين كرافت ($2,000 بنسبة 5%).',
     };
   }
 
@@ -743,7 +743,7 @@ export function validateFusionSelection(
   if (!nextDef) {
     return {
       ok: false,
-      reason: 'ميصير! لا يوجد تطور أعلى متاح بالدمج لهذا النوع (النوادر 1%-3% تأتي من بيض $3,000 فقط).',
+      reason: 'ميصير! لا يوجد تطور أعلى متاح بالدمج لهذا النوع (النوادر 1%-3% تأتي من صناديق $3,000 فقط).',
     };
   }
 

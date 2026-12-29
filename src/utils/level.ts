@@ -102,26 +102,26 @@ export interface LevelInfo {
   unlockedPetSlots: number;
 }
 
-// Steep, challenging progression curve (takes real grinding to level up!)
+// Ultra-hard progression curve (takes serious grinding to reach each new level & league!)
 const LEVEL_THRESHOLDS = [
-  0,         // Lv.1  -> Bronze  ($10 Common Egg)
-  5000,      // Lv.2
-  20000,     // Lv.3  -> Silver  ($50 Rare Egg)
-  55000,     // Lv.4
-  120000,    // Lv.5
-  250000,    // Lv.6  -> Gold    ($500 Rare Heroes Egg)
-  500000,    // Lv.7
-  900000,    // Lv.8
-  1500000,   // Lv.9
-  2500000,   // Lv.10 -> Diamond
-  4000000,   // Lv.11
-  5500000,   // Lv.12
-  7000000,   // Lv.13
-  8500000,   // Lv.14
-  10000000,  // Lv.15 -> STARK Mythic
+  0,              // Lv.1  -> Bronze  ($10 Common Box)
+  50_000,         // Lv.2
+  250_000,        // Lv.3  -> Silver  ($50 Rare Box)
+  750_000,        // Lv.4
+  2_000_000,      // Lv.5
+  5_000_000,      // Lv.6  -> Gold    ($500 Rare Heroes Box)
+  12_000_000,     // Lv.7
+  25_000_000,     // Lv.8
+  50_000_000,     // Lv.9
+  100_000_000,    // Lv.10 -> Diamond ($2,000 Minecraft Box)
+  180_000_000,    // Lv.11
+  300_000_000,    // Lv.12
+  480_000_000,    // Lv.13
+  720_000_000,    // Lv.14
+  1_000_000_000,  // Lv.15 -> STARK Mythic (1 Billion!)
 ];
 
-const EXTRA_LEVEL_STEP = 2500000;
+const EXTRA_LEVEL_STEP = 350_000_000;
 
 export function getActiveEggIdForLevel(level: number): PetRarity {
   if (level >= 25) return 'anime';

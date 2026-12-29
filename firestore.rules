@@ -425,6 +425,11 @@ service cloud.firestore {
                   <= get(/databases/$(database)/documents/players/$(request.auth.uid)).data.cash - infinityTabOnePriceCash(incoming().subscriptionDuration) + 0.01
               )
             )
+          ) || (
+            incoming().type == 'pet'
+            && get(/databases/$(database)/documents/players/$(request.auth.uid)).data.pets.size() >= 1
+            && getAfter(/databases/$(database)/documents/players/$(request.auth.uid)).data.pets.size()
+              == get(/databases/$(database)/documents/players/$(request.auth.uid)).data.pets.size() - 1
           )
         );
 

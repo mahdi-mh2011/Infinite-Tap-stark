@@ -4,14 +4,12 @@ import {
   FUSION_EXCLUSIVE_TOP_IDS,
   PET_DEFINITIONS,
   getRarityLabel,
-  getPetSellPrice,
   validateFusionSelection,
 } from '../data/pets';
 import { Pet3DIcon } from './Pet3DIcon';
 import { LevelInfo, PET_SLOT_UNLOCK_LEVELS } from '../utils/level';
 import {
   Shield,
-  DollarSign,
   CheckCircle,
   Zap,
   Sparkles,
@@ -34,7 +32,6 @@ interface PetsFusionTabProps {
   levelInfo: LevelInfo;
   soundEnabled: boolean;
   onToggleEquip: (instanceId: string) => void;
-  onSellPet: (instanceId: string, cashRefund: number) => void;
   onFusePets: (instanceIds: string[]) => FuseResult;
   onBackToHome: () => void;
 }
@@ -45,7 +42,6 @@ export const PetsFusionTab: React.FC<PetsFusionTabProps> = ({
   levelInfo,
   soundEnabled,
   onToggleEquip,
-  onSellPet,
   onFusePets,
   onBackToHome,
 }) => {
@@ -69,8 +65,6 @@ export const PetsFusionTab: React.FC<PetsFusionTabProps> = ({
     return sum + (inst?.isGolden ? mult * 3 : mult);
   }, 1);
 
-  const getSellRefund = (rarity: string, isGolden = false) =>
-    getPetSellPrice(rarity, isGolden);
 
   const validSelectedIds = useMemo(
     () =>
@@ -160,7 +154,7 @@ export const PetsFusionTab: React.FC<PetsFusionTabProps> = ({
     }
 
     if (FUSION_EXCLUSIVE_TOP_IDS.has(clickedInst.petId)) {
-      setFusionError('ميصير! الشخصيات الأسطورية النادرة (1%-3%) خاصة ببيض المستوى 25 فقط.');
+      setFusionError('ميصير! الشخصيات الأسطورية النادرة (1%-3%) خاصة بصناديق المستوى 25 فقط.');
       return;
     }
 
@@ -325,7 +319,7 @@ export const PetsFusionTab: React.FC<PetsFusionTabProps> = ({
             <p className="text-[11px] font-bold text-amber-900 leading-relaxed">
               لازم تدمج <span className="font-black text-slate-900">3 من نفس الصنف فقط</span> (مثل: سلايم + سلايم + سلايم — ميصير تدمج أنواع مختلفة).{' '}
               <span className="text-rose-700 font-black">
-                (ستيف 5% ونجوم Lv.25 تأتي من البيض فقط)
+                (ستيف 5% ونجوم Lv.25 تأتي من الصناديق فقط)
               </span>
             </p>
 
@@ -528,10 +522,10 @@ export const PetsFusionTab: React.FC<PetsFusionTabProps> = ({
           </div>
         </div>
       ) : (
-        /* INVENTORY & EQUIP VIEW (Equip, Sell for Cash, or Fuse — no delete) */
+        /* INVENTORY & EQUIP VIEW (Equip or Fuse) */
         <div className="space-y-2.5">
           <div className="bg-emerald-50/90 border border-emerald-300 rounded-2xl px-3 py-1.5 text-[10.5px] font-bold text-emerald-900 flex items-center justify-between gap-2">
-            <span>يمكنك تجهيز البتات، أو بيعها مقابل كاش، أو دمج 3 متشابهة</span>
+            <span>يمكنك تجهيز البتات أو دمج 3 متشابهة لتطويرها</span>
             <span className="font-mono font-black text-emerald-700 shrink-0">{pets.length}</span>
           </div>
 
@@ -566,7 +560,7 @@ export const PetsFusionTab: React.FC<PetsFusionTabProps> = ({
           {filteredPets.length === 0 ? (
             <div className="bg-white border-2 border-amber-400 rounded-3xl p-8 text-center text-amber-900">
               <Shield className="w-10 h-10 mx-auto mb-2 opacity-60 text-amber-600" />
-              <p className="text-xs font-bold">لا توجد Pets مطابقة في المخزون. افتح بيضة من السوق!</p>
+              <p className="text-xs font-bold">لا توجد Pets مطابقة في المخزون. افتح صندوقاً من المتجر!</p>
             </div>
           ) : (
             <div className="space-y-2.5">
@@ -576,7 +570,6 @@ export const PetsFusionTab: React.FC<PetsFusionTabProps> = ({
 
                 const isEquipped = equippedPetIds.includes(instance.instanceId);
                 const rarityInfo = getRarityLabel(petDef.rarity);
-                const sellRefund = getSellRefund(petDef.rarity, Boolean(instance.isGolden));
                 const multiplier = instance.isGolden ? petDef.tapMultiplier * 3 : petDef.tapMultiplier;
 
                 return (
@@ -623,22 +616,6 @@ export const PetsFusionTab: React.FC<PetsFusionTabProps> = ({
                         <CheckCircle className="w-3.5 h-3.5" />
                         <span>{isEquipped ? 'نشط' : 'تجهيز'}</span>
                       </button>
-
-                      {!isEquipped && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            soundManager.playExchange(soundEnabled);
-                            onSellPet(instance.instanceId, sellRefund);
-                          }}
-                          className="min-h-[38px] px-2.5 py-1.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white text-[10.5px] font-black font-mono shadow-sm transition cursor-pointer flex items-center gap-1 active:scale-95"
-                          title={`بيع مقابل $${sellRefund}`}
-                          aria-label={`بيع مقابل $${sellRefund}`}
-                        >
-                          <DollarSign className="w-3.5 h-3.5 shrink-0" />
-                          <span>بيع {sellRefund.toLocaleString()}</span>
-                        </button>
-                      )}
                     </div>
                   </div>
                 );

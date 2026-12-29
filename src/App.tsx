@@ -1,14 +1,10 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
 import {
-  Crown,
+  Gift,
   Wrench,
   Gamepad2,
-  Gift,
   X,
-  Egg,
-  Tag,
-  MessageCircle,
 } from 'lucide-react';
 import { PlayerStats, PetInstance, FloatingTextItem, EggTier, PetDefinition } from './types';
 import { PET_DEFINITIONS, INITIAL_QUESTS, VALID_PET_ID_SET, validateFusionSelection } from './data/pets';
@@ -18,8 +14,9 @@ import { HomeTab } from './components/HomeTab';
 import { ExchangeTab } from './components/ExchangeTab';
 import { ExchangeShopTab } from './components/ExchangeShopTab';
 import { PetsFusionTab, FuseResult } from './components/PetsFusionTab';
+import { FriendsTransfersTab } from './components/FriendsTransfersTab';
 import { LeaderboardQuestsTab } from './components/LeaderboardQuestsTab';
-import { GameStoreTab, SavedFriendQuickEntry } from './components/GameStoreTab';
+import { GameStoreTab } from './components/GameStoreTab';
 import { SettingsModal } from './components/SettingsModal';
 import { AccountModal } from './components/AccountModal';
 import { AdminPortalPage } from './components/AdminPortalPage';
@@ -27,6 +24,7 @@ import { LuckyWheelModal } from './components/LuckyWheelModal';
 import { SnowfallOverlay } from './components/SnowfallOverlay';
 import { SidebarNav } from './components/SidebarNav';
 import { UnsupportedDeviceScreen } from './components/UnsupportedDeviceScreen';
+import { VersionWelcomeModal } from './components/VersionWelcomeModal';
 import { soundManager } from './utils/audio';
 import { getLevelInfo, MAX_PET_SLOTS, getUnlockedPetSlots } from './utils/level';
 import { CHRISTMAS_EVENT_END_MS, isChristmasEventActive } from './utils/events';
@@ -51,8 +49,6 @@ import {
   saveWheelState,
 } from './utils/wheel';
 import { auth } from './firebase';
-import { StarkMessagesModal } from './components/StarkMessagesModal';
-import { postUnlockedPetShareCard } from './services/starkClanService';
 import {
   SavedAccountEntry,
   loadSavedAccounts,
@@ -63,7 +59,6 @@ import {
   DEFAULT_MAINTENANCE_MESSAGE,
   FriendRequestRecord,
   FriendTransferRecord,
-  PlayerBanRecord,
   SiteConfigState,
   StarkPublicProfile,
   claimIncomingTransfer,
@@ -81,7 +76,6 @@ import {
   sendTransferToFriend,
   subscribeIncomingFriendRequests,
   subscribeIncomingTransfers,
-  subscribeMyBan,
   subscribeMyCloudPlayer,
   subscribeSelfToInfinityTabOne,
   subscribeSentFriendRequests,
@@ -89,14 +83,6 @@ import {
   subscribeSiteConfig,
   updateCloudPlayer,
 } from './utils/cloudSave';
-import {
-  MarketListingRecord,
-  buyMarketListing,
-  cancelMarketListing,
-  claimSoldListingPayout,
-  createMarketListing,
-  subscribeMyMarketListings,
-} from './utils/petMarket';
 
 function isAdminPortalRoute(): boolean {
   try {
@@ -116,10 +102,9 @@ function isAdminPortalRoute(): boolean {
 
 const STORAGE_KEY = 'infinite_tap_stark_roblox_v1';
 const LEGACY_SESSION_KEY = 'infinite_tap_stark_session_roblox_v1';
-const FRESH_RESET_KEY = 'infinite_tap_fresh_reset_v4';
-const CLOUD_RESET_KEY_PREFIX = 'infinite_tap_cloud_reset_v4_';
-const KEEP_PETS_RESET_KEY = 'infinite_tap_keep_pets_reset_v5';
-const CLOUD_KEEP_PETS_RESET_PREFIX = 'infinite_tap_cloud_keep_pets_v5_';
+const FULL_RESET_KEY = 'infinite_tap_full_reset_v6';
+const CLOUD_FULL_RESET_PREFIX = 'infinite_tap_cloud_full_reset_v6_';
+const GLOBAL_RESET_EPOCH_MS = Date.parse('2026-12-26T02:20:00Z');
 
 const DEFAULT_STATE: PlayerStats = {
   points: 0,
@@ -214,43 +199,25 @@ function normalizeState(raw: Record<string, unknown> | null): PlayerStats {
 
 function loadInitialState(): PlayerStats {
   try {
-    // One-time global fresh wipe for the new hard-leveling season
-    if (localStorage.getItem(FRESH_RESET_KEY) !== 'done') {
-      localStorage.setItem(FRESH_RESET_KEY, 'done');
+    // One-time full global wipe (v6): reset everyone to zero for the new ultra-hard season
+    if (localStorage.getItem(FULL_RESET_KEY) !== 'done') {
+      localStorage.setItem(FULL_RESET_KEY, 'done');
       localStorage.setItem(STORAGE_KEY, JSON.stringify(DEFAULT_STATE));
       return DEFAULT_STATE;
     }
 
     const direct = localStorage.getItem(STORAGE_KEY);
-    let baseState: PlayerStats = DEFAULT_STATE;
     if (direct) {
-      baseState = normalizeState(JSON.parse(direct));
-    } else {
-      // Migrate previous session save if it exists so progress is preserved
-      const legacyEmail = localStorage.getItem(LEGACY_SESSION_KEY);
-      if (legacyEmail) {
-        const legacySave = localStorage.getItem(`${STORAGE_KEY}_${legacyEmail}`);
-        if (legacySave) {
-          baseState = normalizeState(JSON.parse(legacySave));
-        }
+      return normalizeState(JSON.parse(direct));
+    }
+
+    const legacyEmail = localStorage.getItem(LEGACY_SESSION_KEY);
+    if (legacyEmail) {
+      const legacySave = localStorage.getItem(`${STORAGE_KEY}_${legacyEmail}`);
+      if (legacySave) {
+        return normalizeState(JSON.parse(legacySave));
       }
     }
-
-    // One-time v5 reset: zero cash, points, and level while KEEPING ALL Pets!
-    if (localStorage.getItem(KEEP_PETS_RESET_KEY) !== 'done') {
-      const keepPetsState: PlayerStats = {
-        ...baseState,
-        points: 0,
-        totalPointsEarned: 0,
-        cash: 0,
-        equippedPetIds: baseState.equippedPetIds.slice(0, 1),
-      };
-      localStorage.setItem(KEEP_PETS_RESET_KEY, 'done');
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(keepPetsState));
-      return keepPetsState;
-    }
-
-    return baseState;
   } catch {
     // Ignore storage errors
   }
@@ -263,7 +230,6 @@ export default function App() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isAccountOpen, setIsAccountOpen] = useState(false);
   const [isWheelOpen, setIsWheelOpen] = useState(false);
-  const [isStarkMessagesOpen, setIsStarkMessagesOpen] = useState(false);
   const [siteConfig, setSiteConfig] = useState<SiteConfigState>({
     isClosed: false,
     maintenanceMessage: DEFAULT_MAINTENANCE_MESSAGE,
@@ -279,20 +245,21 @@ export default function App() {
   const [starkId, setStarkId] = useState<string | null>(null);
   const [starkIdLoading, setStarkIdLoading] = useState(false);
   const [justCreatedStarkAccount, setJustCreatedStarkAccount] = useState(false);
+  const [savedAccounts, setSavedAccounts] = useState<SavedAccountEntry[]>(() =>
+    loadSavedAccounts()
+  );
+  const [showVersionWelcome, setShowVersionWelcome] = useState<boolean>(() => {
+    try {
+      return sessionStorage.getItem('infinite_tap_seen_v2_1') !== '1';
+    } catch {
+      return true;
+    }
+  });
   const [incomingTransfers, setIncomingTransfers] = useState<FriendTransferRecord[]>([]);
   const [sentTransfers, setSentTransfers] = useState<FriendTransferRecord[]>([]);
   const [incomingFriendRequests, setIncomingFriendRequests] = useState<FriendRequestRecord[]>([]);
   const [sentFriendRequests, setSentFriendRequests] = useState<FriendRequestRecord[]>([]);
   const [transferBanner, setTransferBanner] = useState<string | null>(null);
-  const [activeBanDoc, setActiveBanDoc] = useState<PlayerBanRecord | null>(null);
-  const [localChatMuteLock, setLocalChatMuteLock] = useState<{
-    reason: string;
-    offendingMessage: string;
-  } | null>(null);
-  const [localChatWarnings, setLocalChatWarnings] = useState(0);
-  const [savedAccounts, setSavedAccounts] = useState<SavedAccountEntry[]>(() =>
-    loadSavedAccounts()
-  );
 
   const hasCloudDocRef = useRef(false);
   const skipNextCloudSaveRef = useRef(false);
@@ -300,11 +267,9 @@ export default function App() {
   const maxSaveTimerRef = useRef<number | null>(null);
   const authPromptedRef = useRef(false);
   const locallyRemovedPetIdsRef = useRef<Set<string>>(new Set());
+  const lastLocalChangeAtRef = useRef<number>(0);
   const claimedTransferIdsRef = useRef<Set<string>>(new Set());
   const locallyCreditedTransferIdsRef = useRef<Set<string>>(new Set());
-  const claimingMarketPayoutIdsRef = useRef<Set<string>>(new Set());
-  const locallyCreditedMarketIdsRef = useRef<Set<string>>(new Set());
-  const lastLocalChangeAtRef = useRef<number>(0);
 
   const [floatingTexts, setFloatingTexts] = useState<FloatingTextItem[]>([]);
   const [comboMultiplier, setComboMultiplier] = useState<number>(1.0);
@@ -446,40 +411,53 @@ export default function App() {
       if (remoteData) {
         hasCloudDocRef.current = true;
         const normalized = normalizeState(remoteData);
-        const keepPetsFlag = `${CLOUD_KEEP_PETS_RESET_PREFIX}${user.uid}`;
-        let needsKeepPetsReset = false;
+        const fullResetFlag = `${CLOUD_FULL_RESET_PREFIX}${user.uid}`;
+        let needsLocalResetFlag = false;
         try {
-          needsKeepPetsReset = localStorage.getItem(keepPetsFlag) !== 'done';
+          needsLocalResetFlag = localStorage.getItem(fullResetFlag) !== 'done';
         } catch {
-          needsKeepPetsReset = false;
+          needsLocalResetFlag = false;
         }
+        const rawUpdatedAt = remoteData.updatedAt as
+          | { toMillis?: () => number; seconds?: number }
+          | number
+          | undefined;
+        const updatedAtMs =
+          typeof rawUpdatedAt === 'number'
+            ? rawUpdatedAt
+            : rawUpdatedAt && typeof rawUpdatedAt.toMillis === 'function'
+              ? rawUpdatedAt.toMillis()
+              : rawUpdatedAt && typeof rawUpdatedAt.seconds === 'number'
+                ? rawUpdatedAt.seconds * 1000
+                : 0;
+        const needsFullReset =
+          needsLocalResetFlag || (updatedAtMs > 0 && updatedAtMs < GLOBAL_RESET_EPOCH_MS);
 
-        if (needsKeepPetsReset) {
-          // One-time v5 reset: zero cash, points, and level while KEEPING ALL Pets!
-          const keepPetsState: PlayerStats = {
-            ...normalized,
-            points: 0,
-            totalPointsEarned: 0,
-            cash: 0,
-            equippedPetIds: normalized.equippedPetIds.slice(0, 1),
+        if (needsFullReset) {
+          // One-time full global wipe (v6): reset points, cash, pets, quests, stats, and leaderboard
+          const resetState: PlayerStats = {
+            ...DEFAULT_STATE,
+            settings: normalized.settings,
+            banned: normalized.banned,
+            banReason: normalized.banReason,
           };
           skipNextCloudSaveRef.current = true;
-          setGameState(keepPetsState);
+          setGameState(resetState);
           try {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(keepPetsState));
-            localStorage.setItem(CLOUD_RESET_KEY_PREFIX + user.uid, 'done');
-            localStorage.setItem(keepPetsFlag, 'done');
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(resetState));
+            localStorage.setItem(FULL_RESET_KEY, 'done');
+            localStorage.setItem(fullResetFlag, 'done');
           } catch {
             // Ignore storage errors
           }
-          await flushCloudSave(user, keepPetsState);
-          await syncMyStarkId(user, remoteData.starkId, keepPetsState.totalPointsEarned);
+          await flushCloudSave(user, resetState);
+          await syncMyStarkId(user, remoteData.starkId, 0);
         } else {
           skipNextCloudSaveRef.current = true;
           setGameState(normalized);
           try {
             localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
-            localStorage.setItem(keepPetsFlag, 'done');
+            localStorage.setItem(fullResetFlag, 'done');
           } catch {
             // Ignore storage errors
           }
@@ -490,8 +468,8 @@ export default function App() {
       } else {
         hasCloudDocRef.current = false;
         try {
-          localStorage.setItem(`${CLOUD_RESET_KEY_PREFIX}${user.uid}`, 'done');
-          localStorage.setItem(`${CLOUD_KEEP_PETS_RESET_PREFIX}${user.uid}`, 'done');
+          localStorage.setItem(FULL_RESET_KEY, 'done');
+          localStorage.setItem(`${CLOUD_FULL_RESET_PREFIX}${user.uid}`, 'done');
         } catch {
           // Ignore storage errors
         }
@@ -554,13 +532,9 @@ export default function App() {
         setSentTransfers([]);
         setIncomingFriendRequests([]);
         setSentFriendRequests([]);
-        setActiveBanDoc(null);
-        setLocalChatMuteLock(null);
-        setLocalChatWarnings(0);
+        setTransferBanner(null);
         claimedTransferIdsRef.current.clear();
         locallyCreditedTransferIdsRef.current.clear();
-        claimingMarketPayoutIdsRef.current.clear();
-        locallyCreditedMarketIdsRef.current.clear();
       }
     });
     return unsubscribe;
@@ -580,23 +554,6 @@ export default function App() {
     });
     setSavedAccounts(updated);
   }, [currentUser, starkId]);
-
-  // Live subscription to chat-only warning & watch-only mute document (/bans/{uid})
-  useEffect(() => {
-    if (isAdminRoute || !authReady || !currentUser) return;
-    const unsub = subscribeMyBan(currentUser.uid, (ban) => {
-      setActiveBanDoc(ban);
-      if (!ban || (ban.banned === false && ban.warnings === 0)) {
-        setLocalChatMuteLock(null);
-        setLocalChatWarnings(0);
-        setGameState((prev) => (prev.banned ? { ...prev, banned: false, banReason: '' } : prev));
-      } else if (ban.banned === false) {
-        setLocalChatMuteLock(null);
-        setLocalChatWarnings(ban.warnings);
-      }
-    });
-    return unsub;
-  }, [authReady, currentUser, isAdminRoute]);
 
   // Subscribe to real-time Firestore player document so admin gifts (pets/cash/autoTap) and unbans apply live
   useEffect(() => {
@@ -678,159 +635,234 @@ export default function App() {
     return unsubscribe;
   }, [authReady, currentUser, cloudHydrated, isAdminRoute]);
 
-  const showTransferNotification = useCallback((msg: string) => {
-    setTransferBanner(msg);
-    window.setTimeout(() => {
-      setTransferBanner((prev) => (prev === msg ? null : prev));
-    }, 4500);
-  }, []);
-
   const handleClaimIncomingTransfer = useCallback(
     async (transferId: string) => {
-      if (!currentUser) return;
-      if (saveTimerRef.current || maxSaveTimerRef.current) {
-        await flushCloudSave(currentUser, latestStateRef.current);
-      }
-      const res = await claimIncomingTransfer(currentUser.uid, transferId);
-      if (!res || locallyCreditedTransferIdsRef.current.has(res.transfer.id)) return;
-      locallyCreditedTransferIdsRef.current.add(res.transfer.id);
-      skipNextCloudSaveRef.current = true;
-      lastLocalChangeAtRef.current = Date.now();
+      const user = auth.currentUser;
+      if (!user || !transferId) return;
+      if (claimedTransferIdsRef.current.has(transferId)) return;
+      claimedTransferIdsRef.current.add(transferId);
 
-      setGameState((prev) => {
-        const nextCash =
-          res.creditedCash > 0
-            ? Math.min(1000000000, Math.round((prev.cash + res.creditedCash) * 100) / 100)
-            : prev.cash;
-        const nextPets =
-          res.creditedPet && !prev.pets.some((p) => p.instanceId === res.creditedPet!.instanceId)
-            ? [...prev.pets, res.creditedPet]
-            : prev.pets;
-        return {
-          ...prev,
-          cash: nextCash,
-          pets: nextPets,
-          ...(res.activatedInfinityTabOne
-            ? {
-                autoTapEnabled: true,
-                autoTapExpiresAt: res.infinityExpiresAt ?? null,
-                infinityTabOneEnabled: true,
-                infinityTabOneExpiresAt: res.infinityExpiresAt ?? null,
-              }
-            : {}),
-        };
-      });
+      try {
+        const res = await claimIncomingTransfer(user.uid, transferId);
+        if (!res) return;
+        if (locallyCreditedTransferIdsRef.current.has(transferId)) return;
+        locallyCreditedTransferIdsRef.current.add(transferId);
 
-      soundManager.playExchange(latestStateRef.current.settings.soundEnabled);
-      if (res.transfer.type === 'infinity_tab_one') {
-        showTransferNotification(
-          `هدية من ${res.transfer.senderName} (#${res.transfer.senderStarkId}): تم تفعيل اشتراك ${INFINITY_TAB_ONE_NAME} (صوت الشات + تكبيس تلقائي + $${INFINITY_TAB_ONE_CASH_BONUS.toLocaleString()})!`
-        );
-        return;
-      }
-      const giftLabel =
-        res.creditedCash > 0
-          ? `$${res.creditedCash.toLocaleString()}`
-          : (() => {
-              const def = res.creditedPet
-                ? PET_DEFINITIONS.find((d) => d.id === res.creditedPet!.petId)
-                : null;
-              return def?.nameAr || 'Pet';
-            })();
-      showTransferNotification(
-        `هدية من ${res.transfer.senderName} (#${res.transfer.senderStarkId}): تم استلام ${giftLabel}!`
-      );
-    },
-    [currentUser, flushCloudSave, showTransferNotification]
-  );
+        skipNextCloudSaveRef.current = true;
+        lastLocalChangeAtRef.current = Date.now();
 
-  // Subscribe to real-time friend transfers & friend requests
-  useEffect(() => {
-    if (isAdminRoute || !authReady || !currentUser || !cloudHydrated) return;
-    const unsubIn = subscribeIncomingTransfers(currentUser.uid, (list) => {
-      setIncomingTransfers(list);
-    });
-    const unsubOut = subscribeSentTransfers(currentUser.uid, (list) => {
-      setSentTransfers(list);
-    });
-    const unsubReqIn = subscribeIncomingFriendRequests(currentUser.uid, (list) => {
-      setIncomingFriendRequests(list);
-    });
-    const unsubReqOut = subscribeSentFriendRequests(currentUser.uid, (list) => {
-      setSentFriendRequests(list);
-    });
-    return () => {
-      unsubIn();
-      unsubOut();
-      unsubReqIn();
-      unsubReqOut();
-    };
-  }, [authReady, currentUser, cloudHydrated, isAdminRoute]);
+        let bannerMessage = '';
+        setGameState((prev) => {
+          let nextCash = prev.cash;
+          let nextPets = prev.pets;
+          let nextAutoTapEnabled = prev.autoTapEnabled;
+          let nextAutoTapExpiresAt = prev.autoTapExpiresAt ?? null;
+          let nextInfinityEnabled = prev.infinityTabOneEnabled;
+          let nextInfinityExpiresAt = prev.infinityTabOneExpiresAt ?? null;
 
-  useEffect(() => {
-    if (isAdminRoute || !currentUser || !cloudHydrated) return;
-    const pending = incomingTransfers.filter(
-      (t) => t.status === 'pending' && !claimedTransferIdsRef.current.has(t.id)
-    );
-    if (pending.length === 0) return;
+          if (res.activatedInfinityTabOne) {
+            nextCash = Math.round((prev.cash + res.creditedCash) * 100) / 100;
+            nextAutoTapEnabled = true;
+            nextAutoTapExpiresAt = res.infinityExpiresAt ?? null;
+            nextInfinityEnabled = true;
+            nextInfinityExpiresAt = res.infinityExpiresAt ?? null;
+            bannerMessage = `استلمت هدية ${INFINITY_TAB_ONE_NAME} + $${res.creditedCash.toLocaleString()} من ${res.transfer.senderName}`;
+          } else if (res.creditedCash > 0) {
+            nextCash = Math.round((prev.cash + res.creditedCash) * 100) / 100;
+            bannerMessage = `استلمت $${res.creditedCash.toLocaleString()} كاش من ${res.transfer.senderName}`;
+          } else if (res.creditedPet) {
+            const exists = prev.pets.some((p) => p.instanceId === res.creditedPet!.instanceId);
+            if (!exists) {
+              nextPets = [...prev.pets, res.creditedPet];
+            }
+            const def = PET_DEFINITIONS.find((d) => d.id === res.creditedPet!.petId);
+            bannerMessage = `استلمت بت ${def ? def.nameAr : 'جديد'} من ${res.transfer.senderName}`;
+          }
 
-    for (const item of pending) {
-      claimedTransferIdsRef.current.add(item.id);
-      void handleClaimIncomingTransfer(item.id).catch(() => {
-        claimedTransferIdsRef.current.delete(item.id);
-      });
-    }
-  }, [incomingTransfers, currentUser, cloudHydrated, isAdminRoute, handleClaimIncomingTransfer]);
-
-  const handleClaimMarketPayout = useCallback(
-    async (listingId: string) => {
-      if (!currentUser) return;
-      if (saveTimerRef.current || maxSaveTimerRef.current) {
-        await flushCloudSave(currentUser, latestStateRef.current);
-      }
-      const res = await claimSoldListingPayout({
-        sellerUid: currentUser.uid,
-        listingId,
-      });
-      if (!res) {
-        claimingMarketPayoutIdsRef.current.delete(listingId);
-        return;
-      }
-      if (locallyCreditedMarketIdsRef.current.has(listingId)) return;
-      locallyCreditedMarketIdsRef.current.add(listingId);
-      skipNextCloudSaveRef.current = true;
-      lastLocalChangeAtRef.current = Date.now();
-      setGameState((prev) => ({
-        ...prev,
-        cash: res.nextCash,
-      }));
-      soundManager.playExchange(latestStateRef.current.settings.soundEnabled);
-      const def = PET_DEFINITIONS.find((d) => d.id === res.petId);
-      showTransferNotification(
-        `تم بيع ${def?.nameAr || 'Pet'} في سوق البتات واستلام $${res.creditedCash.toLocaleString()} كاش!`
-      );
-    },
-    [currentUser, flushCloudSave, showTransferNotification]
-  );
-
-  // Auto-claim cash payouts when another player buys one of our Market listings
-  useEffect(() => {
-    if (isAdminRoute || !authReady || !currentUser || !cloudHydrated) return;
-    return subscribeMyMarketListings(currentUser.uid, (listings) => {
-      const pendingPayouts = listings.filter(
-        (l) =>
-          l.status === 'sold' &&
-          !l.payoutClaimed &&
-          !claimingMarketPayoutIdsRef.current.has(l.id)
-      );
-      for (const item of pendingPayouts) {
-        claimingMarketPayoutIdsRef.current.add(item.id);
-        void handleClaimMarketPayout(item.id).catch(() => {
-          claimingMarketPayoutIdsRef.current.delete(item.id);
+          const nextState: PlayerStats = {
+            ...prev,
+            cash: nextCash,
+            pets: nextPets,
+            autoTapEnabled: nextAutoTapEnabled,
+            autoTapExpiresAt: nextAutoTapExpiresAt,
+            infinityTabOneEnabled: nextInfinityEnabled,
+            infinityTabOneExpiresAt: nextInfinityExpiresAt,
+          };
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(nextState));
+          } catch {
+            // Ignore storage errors
+          }
+          return nextState;
         });
+
+        if (bannerMessage) {
+          setTransferBanner(bannerMessage);
+          soundManager.playClick(latestStateRef.current.settings.soundEnabled);
+        }
+      } catch (err) {
+        claimedTransferIdsRef.current.delete(transferId);
+        const message = err instanceof Error ? err.message : '';
+        if (message) {
+          setTransferBanner(message);
+        }
       }
+    },
+    []
+  );
+
+  // Subscribe to real-time Friend Requests & Transfers
+  useEffect(() => {
+    if (isAdminRoute || !authReady || !currentUser || !cloudHydrated) return;
+
+    const unsubInTransfers = subscribeIncomingTransfers(currentUser.uid, (list) => {
+      setIncomingTransfers(list);
+      list.forEach((t) => {
+        if (t.status === 'pending' && !claimedTransferIdsRef.current.has(t.id)) {
+          void handleClaimIncomingTransfer(t.id);
+        }
+      });
     });
-  }, [authReady, currentUser, cloudHydrated, isAdminRoute, handleClaimMarketPayout]);
+    const unsubOutTransfers = subscribeSentTransfers(currentUser.uid, setSentTransfers);
+    const unsubInFriends = subscribeIncomingFriendRequests(
+      currentUser.uid,
+      setIncomingFriendRequests
+    );
+    const unsubOutFriends = subscribeSentFriendRequests(currentUser.uid, setSentFriendRequests);
+
+    return () => {
+      unsubInTransfers();
+      unsubOutTransfers();
+      unsubInFriends();
+      unsubOutFriends();
+    };
+  }, [authReady, currentUser, cloudHydrated, isAdminRoute, handleClaimIncomingTransfer]);
+
+  const handleSendFriendRequest = useCallback(
+    async (friend: StarkPublicProfile) => {
+      const user = auth.currentUser;
+      if (!user || !starkId) {
+        throw new Error('يرجى تسجيل الدخول وانتظار تجهيز STARK ID الخاص بك.');
+      }
+      const name = user.displayName || user.email?.split('@')[0] || 'لاعب STARK';
+      const playerLevel = getLevelInfo(latestStateRef.current.totalPointsEarned).level;
+      await sendFriendRequest({
+        senderUid: user.uid,
+        senderStarkId: starkId,
+        senderName: name,
+        senderLevel: playerLevel,
+        recipient: friend,
+      });
+    },
+    [starkId]
+  );
+
+  const handleRespondFriendRequest = useCallback(
+    async (requestId: string, status: 'accepted' | 'rejected') => {
+      await respondToFriendRequest(requestId, status);
+    },
+    []
+  );
+
+  const handleRemoveFriend = useCallback(async (requestId: string) => {
+    await removeFriendOrRequest(requestId);
+  }, []);
+
+  const handleSendCashToFriend = useCallback(
+    async (friend: StarkPublicProfile, amount: number) => {
+      const user = auth.currentUser;
+      if (!user || !starkId) {
+        throw new Error('يرجى تسجيل الدخول وانتظار تجهيز STARK ID الخاص بك.');
+      }
+      if (saveTimerRef.current || maxSaveTimerRef.current || !hasCloudDocRef.current) {
+        await flushCloudSave(user, latestStateRef.current);
+      }
+      const name = user.displayName || user.email?.split('@')[0] || 'لاعب STARK';
+      const res = await sendTransferToFriend({
+        senderUid: user.uid,
+        senderStarkId: starkId,
+        senderName: name,
+        recipientStarkId: friend.starkId,
+        type: 'cash',
+        cashAmount: amount,
+        isAdminSender: isAdminUser(user),
+      });
+
+      skipNextCloudSaveRef.current = true;
+      lastLocalChangeAtRef.current = Date.now();
+      setGameState((prev) => {
+        const nextState: PlayerStats = {
+          ...prev,
+          cash: res.nextSenderCash,
+        };
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(nextState));
+        } catch {
+          // Ignore storage errors
+        }
+        return nextState;
+      });
+    },
+    [starkId, flushCloudSave]
+  );
+
+  const handleSendPetToFriend = useCallback(
+    async (friend: StarkPublicProfile, petInstanceId: string) => {
+      const user = auth.currentUser;
+      if (!user || !starkId) {
+        throw new Error('يرجى تسجيل الدخول وانتظار تجهيز STARK ID الخاص بك.');
+      }
+      if (saveTimerRef.current || maxSaveTimerRef.current || !hasCloudDocRef.current) {
+        await flushCloudSave(user, latestStateRef.current);
+      }
+      const name = user.displayName || user.email?.split('@')[0] || 'لاعب STARK';
+      const res = await sendTransferToFriend({
+        senderUid: user.uid,
+        senderStarkId: starkId,
+        senderName: name,
+        recipientStarkId: friend.starkId,
+        type: 'pet',
+        petInstanceId,
+        isAdminSender: isAdminUser(user),
+      });
+
+      locallyRemovedPetIdsRef.current.add(petInstanceId);
+      skipNextCloudSaveRef.current = true;
+      lastLocalChangeAtRef.current = Date.now();
+      setGameState((prev) => {
+        const nextState: PlayerStats = {
+          ...prev,
+          pets: res.nextSenderPets,
+          equippedPetIds: prev.equippedPetIds.filter((id) => id !== petInstanceId),
+        };
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(nextState));
+        } catch {
+          // Ignore storage errors
+        }
+        return nextState;
+      });
+    },
+    [starkId, flushCloudSave]
+  );
+
+  const handleHideTransfer = useCallback(async (transferId: string, direction: 'in' | 'out') => {
+    await hideTransferFromHistory(transferId, direction);
+  }, []);
+
+  const handleClearClaimedHistory = useCallback(async () => {
+    const items = [
+      ...incomingTransfers.map((t) => ({ id: t.id, direction: 'in' as const, status: t.status })),
+      ...sentTransfers.map((t) => ({ id: t.id, direction: 'out' as const, status: t.status })),
+    ];
+    await clearClaimedTransfersFromHistory(items);
+  }, [incomingTransfers, sentTransfers]);
+
+  const pendingGiftsCount = React.useMemo(() => {
+    const pendingInTransfers = incomingTransfers.filter((t) => t.status === 'pending').length;
+    const pendingInRequests = incomingFriendRequests.filter((r) => r.status === 'pending').length;
+    return pendingInTransfers + pendingInRequests;
+  }, [incomingTransfers, incomingFriendRequests]);
 
   // Auto-save game state to localStorage immediately
   useEffect(() => {
@@ -1035,32 +1067,6 @@ export default function App() {
 
   const effectiveAutoTapActive = autoTapSubInfo.isActive || infinityTabOneInfo.isActive;
 
-  const savedFriendsForStore = React.useMemo<SavedFriendQuickEntry[]>(() => {
-    if (!currentUser) return [];
-    const byUid = new Map<string, SavedFriendQuickEntry>();
-    for (const r of incomingFriendRequests) {
-      if (r.status === 'accepted' && r.senderUid !== currentUser.uid) {
-        byUid.set(r.senderUid, {
-          uid: r.senderUid,
-          starkId: r.senderStarkId,
-          displayName: r.senderName,
-          level: r.senderLevel,
-        });
-      }
-    }
-    for (const r of sentFriendRequests) {
-      if (r.status === 'accepted' && r.recipientUid !== currentUser.uid) {
-        byUid.set(r.recipientUid, {
-          uid: r.recipientUid,
-          starkId: r.recipientStarkId,
-          displayName: r.recipientName,
-          level: r.recipientLevel,
-        });
-      }
-    }
-    return Array.from(byUid.values());
-  }, [currentUser, incomingFriendRequests, sentFriendRequests]);
-
   const BASE_TAP_POWER = 2;
 
   // Gifted / Infinity Tab One Auto-Tapper (balanced 5 clicks/sec via delta-time accumulator on 200ms UI ticks)
@@ -1234,7 +1240,43 @@ export default function App() {
     return true;
   };
 
-  // Subscribe self to Infinity Tab One (Chat Voice + Auto-Tap + $1,000 bonus)
+  // Owner-only instant store Points/Cash claim (STRICTLY restricted to verified jafarmhmd04@gmail.com)
+  const handleGrantStoreCurrency = useCallback(
+    (type: 'points' | 'cash', amount: number): boolean => {
+      const activeUser = auth.currentUser;
+      if (!isAdminUser(activeUser) || !Number.isFinite(amount) || amount <= 0) {
+        return false;
+      }
+
+      setGameState((prev) => {
+        const nextState: PlayerStats =
+          type === 'points'
+            ? {
+                ...prev,
+                points: Math.min(1_000_000_000_000, prev.points + amount),
+                totalPointsEarned: Math.min(1_000_000_000_000, prev.totalPointsEarned + amount),
+              }
+            : {
+                ...prev,
+                cash: Math.min(1_000_000_000, Math.round((prev.cash + amount) * 100) / 100),
+              };
+
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(nextState));
+        } catch {
+          // Ignore storage errors
+        }
+        if (activeUser) {
+          void flushCloudSave(activeUser, nextState);
+        }
+        return nextState;
+      });
+      return true;
+    },
+    [flushCloudSave]
+  );
+
+  // Subscribe self to Infinity Tab One (Auto-Tap + $1,000 bonus)
   const handleSubscribeInfinityTabOne = useCallback(
     async (
       duration: SubscriptionDurationKey
@@ -1284,35 +1326,6 @@ export default function App() {
     [flushCloudSave]
   );
 
-  // Gift Infinity Tab One to a Friend via 6-digit STARK ID
-  const handleGiftInfinityTabOneById = useCallback(
-    async (friend: StarkPublicProfile, duration: SubscriptionDurationKey) => {
-      const activeUser = auth.currentUser;
-      if (!activeUser || !starkId) {
-        throw new Error('يرجى تسجيل الدخول بـ STARK ID أولاً لإهداء الاشتراك لصديق.');
-      }
-      await flushCloudSave(activeUser, latestStateRef.current);
-      const senderName =
-        activeUser.displayName || activeUser.email?.split('@')[0] || 'لاعب STARK';
-      const res = await sendTransferToFriend({
-        senderUid: activeUser.uid,
-        senderStarkId: starkId,
-        senderName,
-        recipientStarkId: friend.starkId,
-        type: 'infinity_tab_one',
-        subscriptionDuration: duration,
-        isAdminSender: isAdminUser(activeUser),
-      });
-      skipNextCloudSaveRef.current = true;
-      lastLocalChangeAtRef.current = Date.now();
-      setGameState((prev) => ({
-        ...prev,
-        cash: res.nextSenderCash,
-      }));
-      soundManager.playExchange(latestStateRef.current.settings.soundEnabled);
-    },
-    [flushCloudSave, starkId]
-  );
   const handlePurchaseEgg = (tier: EggTier, hatchedPet: PetDefinition, instanceId: string) => {
     const newInstance: PetInstance = {
       instanceId,
@@ -1400,24 +1413,6 @@ export default function App() {
     });
   };
 
-  // Sell Pet for cash refund
-  const handleSellPet = (instanceId: string, cashRefund: number) => {
-    locallyRemovedPetIdsRef.current.add(instanceId);
-    setGameState(prev => {
-      if (!prev.pets.some(p => p.instanceId === instanceId)) return prev;
-      return {
-        ...prev,
-        cash: Math.round((prev.cash + cashRefund) * 100) / 100,
-        pets: prev.pets.filter(p => p.instanceId !== instanceId),
-        equippedPetIds: prev.equippedPetIds.filter(id => id !== instanceId),
-        stats: {
-          ...prev.stats,
-          petsSold: prev.stats.petsSold + 1,
-        },
-      };
-    });
-  };
-
   // Pet Fusion Lab (Strictly 3 identical unequipped Pets -> next tier Pet; blocks mixing & Steve)
   const handleFusePets = (instanceIds: string[]): FuseResult => {
     const uniqueIds = Array.from(new Set(instanceIds));
@@ -1485,10 +1480,6 @@ export default function App() {
 
       return nextState;
     });
-
-    const fusedPlayerName =
-      currentUser?.displayName || currentUser?.email?.split('@')[0] || undefined;
-    postUnlockedPetShareCard(rewardDef, currentUser, fusedPlayerName, { isGolden: false });
 
     return { ok: true, pet: rewardDef };
   };
@@ -1574,168 +1565,6 @@ export default function App() {
     await syncMyStarkId(refreshed);
     setJustCreatedStarkAccount(true);
   };
-
-  // Send Cash to a Friend by 6-digit STARK ID
-  const handleSendCashToFriend = useCallback(
-    async (friend: StarkPublicProfile, amount: number) => {
-      if (!currentUser || !starkId) {
-        throw new Error('يرجى تسجيل الدخول بـ STARK ID أولاً.');
-      }
-      await flushCloudSave(currentUser, latestStateRef.current);
-      const senderName =
-        currentUser.displayName || currentUser.email?.split('@')[0] || 'لاعب STARK';
-      const res = await sendTransferToFriend({
-        senderUid: currentUser.uid,
-        senderStarkId: starkId,
-        senderName,
-        recipientStarkId: friend.starkId,
-        type: 'cash',
-        cashAmount: amount,
-      });
-      skipNextCloudSaveRef.current = true;
-      lastLocalChangeAtRef.current = Date.now();
-      setGameState((prev) => ({
-        ...prev,
-        cash: res.nextSenderCash,
-      }));
-    },
-    [currentUser, flushCloudSave, starkId]
-  );
-
-  // List an unequipped Pet in the global Pet Market
-  const handleCreateMarketListing = useCallback(
-    async (petInstanceId: string, priceCash: number) => {
-      if (!currentUser) {
-        setIsAccountOpen(true);
-        throw new Error('يرجى تسجيل الدخول بحساب STARK لعرض البتات في السوق.');
-      }
-      await flushCloudSave(currentUser, latestStateRef.current);
-      const sellerName =
-        currentUser.displayName || currentUser.email?.split('@')[0] || 'لاعب STARK';
-      locallyRemovedPetIdsRef.current.add(petInstanceId);
-      const res = await createMarketListing({
-        sellerUid: currentUser.uid,
-        sellerName,
-        sellerStarkId: starkId || '',
-        petInstanceId,
-        priceCash,
-      });
-      skipNextCloudSaveRef.current = true;
-      lastLocalChangeAtRef.current = Date.now();
-      setGameState((prev) => ({
-        ...prev,
-        pets: res.nextPets,
-        equippedPetIds: prev.equippedPetIds.filter((id) => id !== petInstanceId),
-      }));
-      soundManager.playClick(latestStateRef.current.settings.soundEnabled);
-    },
-    [currentUser, flushCloudSave, starkId]
-  );
-
-  // Cancel an active Pet Market listing and return the Pet to inventory
-  const handleCancelMarketListing = useCallback(
-    async (listingId: string) => {
-      if (!currentUser) {
-        setIsAccountOpen(true);
-        throw new Error('يرجى تسجيل الدخول أولاً.');
-      }
-      await flushCloudSave(currentUser, latestStateRef.current);
-      const res = await cancelMarketListing({
-        sellerUid: currentUser.uid,
-        listingId,
-      });
-      locallyRemovedPetIdsRef.current.delete(res.restoredPet.instanceId);
-      skipNextCloudSaveRef.current = true;
-      lastLocalChangeAtRef.current = Date.now();
-      setGameState((prev) => ({
-        ...prev,
-        pets: res.nextPets,
-      }));
-      soundManager.playClick(latestStateRef.current.settings.soundEnabled);
-    },
-    [currentUser, flushCloudSave]
-  );
-
-  // Buy any listed Pet from the Market (available for all players without level restriction)
-  const handleBuyMarketListing = useCallback(
-    async (listing: MarketListingRecord) => {
-      if (!currentUser) {
-        setIsAccountOpen(true);
-        throw new Error('يرجى تسجيل الدخول بحساب STARK للشراء من سوق البتات.');
-      }
-      await flushCloudSave(currentUser, latestStateRef.current);
-      const buyerName =
-        currentUser.displayName || currentUser.email?.split('@')[0] || 'لاعب STARK';
-      const res = await buyMarketListing({
-        buyerUid: currentUser.uid,
-        buyerName,
-        listingId: listing.id,
-      });
-      skipNextCloudSaveRef.current = true;
-      lastLocalChangeAtRef.current = Date.now();
-      setGameState((prev) => ({
-        ...prev,
-        cash: res.nextCash,
-        pets: res.nextPets,
-        stats: {
-          ...prev.stats,
-          cashSpent: Math.round(((prev.stats.cashSpent ?? 0) + res.pricePaid) * 100) / 100,
-        },
-      }));
-      soundManager.playExchange(latestStateRef.current.settings.soundEnabled);
-      const def = PET_DEFINITIONS.find((d) => d.id === res.boughtPet.petId);
-      showTransferNotification(
-        `تم شراء ${def?.nameAr || 'Pet'} من السوق مقابل $${res.pricePaid.toLocaleString()} وأضيف لحقيبتك!`
-      );
-    },
-    [currentUser, flushCloudSave, showTransferNotification]
-  );
-
-  // Friend Requests & Transfer History Management
-  const handleSendFriendRequest = useCallback(
-    async (friend: StarkPublicProfile) => {
-      if (!currentUser || !starkId) {
-        throw new Error('يرجى تسجيل الدخول بـ STARK ID أولاً.');
-      }
-      const senderName =
-        currentUser.displayName || currentUser.email?.split('@')[0] || 'لاعب STARK';
-      const senderLevel = getLevelInfo(latestStateRef.current.totalPointsEarned).level;
-      await sendFriendRequest({
-        senderUid: currentUser.uid,
-        senderStarkId: starkId,
-        senderName,
-        senderLevel,
-        recipient: friend,
-      });
-    },
-    [currentUser, starkId]
-  );
-
-  const handleRespondFriendRequest = useCallback(
-    async (requestId: string, status: 'accepted' | 'rejected') => {
-      await respondToFriendRequest(requestId, status);
-    },
-    []
-  );
-
-  const handleRemoveFriend = useCallback(async (requestId: string) => {
-    await removeFriendOrRequest(requestId);
-  }, []);
-
-  const handleHideTransfer = useCallback(
-    async (transferId: string, direction: 'in' | 'out') => {
-      await hideTransferFromHistory(transferId, direction);
-    },
-    []
-  );
-
-  const handleClearClaimedHistory = useCallback(async () => {
-    const items = [
-      ...incomingTransfers.map((t) => ({ id: t.id, direction: 'in' as const, status: t.status })),
-      ...sentTransfers.map((t) => ({ id: t.id, direction: 'out' as const, status: t.status })),
-    ];
-    await clearClaimedTransfersFromHistory(items);
-  }, [incomingTransfers, sentTransfers]);
 
   // Import Save
   const handleImportSave = (code: string): boolean => {
@@ -1841,10 +1670,7 @@ export default function App() {
           <SidebarNav
             activeTab={activeTab}
             onChangeTab={setActiveTab}
-            pendingGiftsCount={
-              incomingTransfers.filter((t) => t.status === 'pending').length +
-              incomingFriendRequests.filter((r) => r.status === 'pending').length
-            }
+            pendingGiftsCount={pendingGiftsCount}
             christmasActive={christmasActive}
             editionId={activeDeviceEdition}
           />
@@ -1867,16 +1693,19 @@ export default function App() {
         />
 
         {transferBanner && (
-          <div className="mx-2.5 mt-1.5 bg-emerald-600 text-white px-3 py-2 rounded-2xl text-[11px] font-black shadow-md flex items-center justify-between gap-2 shrink-0">
-            <span className="flex items-center gap-1.5 min-w-0">
-              <Gift className="w-4 h-4 shrink-0 text-amber-300" />
+          <div
+            dir="rtl"
+            className="mx-3 mt-2 px-3.5 py-2 rounded-2xl bg-emerald-600 text-white border border-emerald-400 shadow-lg flex items-center justify-between gap-2 text-xs font-black shrink-0"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <Gift className="w-4 h-4 shrink-0" />
               <span className="truncate">{transferBanner}</span>
-            </span>
+            </div>
             <button
               type="button"
               onClick={() => setTransferBanner(null)}
               aria-label="إغلاق الإشعار"
-              className="p-0.5 rounded-full hover:bg-emerald-500 cursor-pointer shrink-0"
+              className="p-1 rounded-lg hover:bg-white/20 cursor-pointer shrink-0"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -1886,36 +1715,6 @@ export default function App() {
         {/* Main Tab Content (Real Scroll Container) */}
         <main className="flex-1 min-h-0 w-full px-3 sm:px-4 lg:px-6 py-2.5 sm:py-3 flex flex-col mobile-scroll">
         <div className="w-full max-w-[960px] mx-auto flex-1 flex flex-col min-h-full">
-        {(activeTab === 'shop' || activeTab === 'sell') && (
-          <div className="grid grid-cols-2 gap-1.5 bg-amber-100 border-2 border-amber-300 p-1.5 rounded-2xl mb-3 shrink-0">
-            <button
-              type="button"
-              onClick={() => setActiveTab('shop')}
-              className={`min-h-[44px] py-2 px-3 rounded-xl text-xs font-black transition cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap ${
-                activeTab === 'shop'
-                  ? 'bg-amber-500 text-slate-950 shadow-sm'
-                  : 'text-amber-950 hover:bg-amber-200/60'
-              }`}
-            >
-              <Egg className="w-4 h-4 shrink-0" />
-              <span>البيض</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('sell')}
-              className={`min-h-[44px] py-2 px-3 rounded-xl text-xs font-black transition cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap ${
-                activeTab === 'sell'
-                  ? 'bg-emerald-600 text-white shadow-sm'
-                  : 'text-amber-950 hover:bg-amber-200/60'
-              }`}
-            >
-              <Tag className="w-4 h-4 shrink-0" />
-              <span>سوق البتات</span>
-            </button>
-          </div>
-        )}
-
-
 
         {activeTab === 'home' && (
           <HomeTab
@@ -1958,32 +1757,15 @@ export default function App() {
           />
         )}
 
-        {(activeTab === 'shop' || activeTab === 'sell') && (
+        {activeTab === 'shop' && (
           <ExchangeShopTab
-            mode={activeTab === 'sell' ? 'sell' : 'buy'}
-            isSignedIn={Boolean(currentUser)}
-            currentUid={currentUser?.uid || null}
             cash={gameState.cash}
             levelInfo={levelInfo}
-            pets={gameState.pets}
-            equippedPetIds={gameState.equippedPetIds}
             soundEnabled={gameState.settings.soundEnabled}
             hapticEnabled={gameState.settings.hapticEnabled}
             onPurchaseEgg={handlePurchaseEgg}
             onEquipPetInstance={handleEquipPetInstance}
-            onSellPet={handleSellPet}
-            onOpenAccount={() => setIsAccountOpen(true)}
-            onCreateMarketListing={handleCreateMarketListing}
-            onCancelMarketListing={handleCancelMarketListing}
-            onBuyMarketListing={handleBuyMarketListing}
-            onClaimMarketPayout={handleClaimMarketPayout}
-            onShareUnlockedPet={(pet) => {
-              const name =
-                currentUser?.displayName || currentUser?.email?.split('@')[0] || undefined;
-              postUnlockedPetShareCard(pet, currentUser, name);
-            }}
             onBackToHome={() => setActiveTab('home')}
-            onGoToBuyEggs={() => setActiveTab('shop')}
           />
         )}
 
@@ -1994,13 +1776,38 @@ export default function App() {
             levelInfo={levelInfo}
             soundEnabled={gameState.settings.soundEnabled}
             onToggleEquip={handleToggleEquip}
-            onSellPet={handleSellPet}
             onFusePets={handleFusePets}
             onBackToHome={() => setActiveTab('home')}
           />
         )}
 
 
+
+        {activeTab === 'friends' && (
+          <FriendsTransfersTab
+            isSignedIn={Boolean(currentUser)}
+            myUid={currentUser?.uid || null}
+            myStarkId={starkId}
+            cash={gameState.cash}
+            pets={gameState.pets}
+            equippedPetIds={gameState.equippedPetIds}
+            incomingFriendRequests={incomingFriendRequests}
+            sentFriendRequests={sentFriendRequests}
+            incomingTransfers={incomingTransfers}
+            sentTransfers={sentTransfers}
+            soundEnabled={gameState.settings.soundEnabled}
+            onBackToHome={() => setActiveTab('home')}
+            onOpenAccount={() => setIsAccountOpen(true)}
+            onSendFriendRequest={handleSendFriendRequest}
+            onRespondFriendRequest={handleRespondFriendRequest}
+            onRemoveFriend={handleRemoveFriend}
+            onSendCash={handleSendCashToFriend}
+            onSendPet={handleSendPetToFriend}
+            onManualClaimTransfer={handleClaimIncomingTransfer}
+            onHideTransfer={handleHideTransfer}
+            onClearClaimedHistory={handleClearClaimedHistory}
+          />
+        )}
 
         {activeTab === 'rank' && (
           <LeaderboardQuestsTab
@@ -2022,10 +1829,10 @@ export default function App() {
         {activeTab === 'store' && (
           <GameStoreTab
             soundEnabled={gameState.settings.soundEnabled}
+            points={gameState.points}
             cash={gameState.cash}
             isSignedIn={Boolean(currentUser)}
-            myStarkId={starkId}
-            savedFriends={savedFriendsForStore}
+            starkId={starkId}
             autoTapEnabled={effectiveAutoTapActive}
             autoTapExpiresAt={gameState.autoTapExpiresAt ?? null}
             infinityTabOneEnabled={infinityTabOneInfo.isActive}
@@ -2035,8 +1842,8 @@ export default function App() {
             onBackToHome={() => setActiveTab('home')}
             onOpenAccount={() => setIsAccountOpen(true)}
             onPurchaseStorePet={handlePurchaseStorePet}
+            onGrantStoreCurrency={handleGrantStoreCurrency}
             onSubscribeInfinityTabOne={handleSubscribeInfinityTabOne}
-            onGiftInfinityTabOneById={handleGiftInfinityTabOneById}
           />
         )}
         </div>
@@ -2047,40 +1854,11 @@ export default function App() {
         <Navbar
           activeTab={activeTab}
           onChangeTab={setActiveTab}
-          pendingGiftsCount={
-            incomingTransfers.filter((t) => t.status === 'pending').length +
-            incomingFriendRequests.filter((r) => r.status === 'pending').length
-          }
+          pendingGiftsCount={pendingGiftsCount}
           christmasActive={christmasActive}
         />
       )}
         </div>
-
-        {/* Floating "MESSAGES" Button on Main Screen */}
-        {activeTab === 'home' && (
-          <button
-            type="button"
-            onClick={() => {
-              soundManager.playClick(gameState.settings.soundEnabled);
-              setIsStarkMessagesOpen(true);
-            }}
-            aria-label="فتح الرسائل MESSAGES"
-            className={`fixed sm:absolute z-30 right-3.5 sm:right-5 ${
-              useDesktopSidebar ? 'bottom-5' : 'bottom-[78px]'
-            } min-h-[48px] px-4 py-2 rounded-2xl border-2 border-[#38bdf8] text-white font-black text-xs sm:text-sm tracking-wider flex items-center gap-2 cursor-pointer active:translate-y-[1px] transition hover:brightness-105`}
-            style={{
-              background: 'linear-gradient(180deg, #0284c7 0%, #0369a1 55%, #075985 100%)',
-              boxShadow:
-                '0 6px 18px rgba(0,0,0,0.32), 0 3px 0 #0369A1, inset 0 1px 0 rgba(56,189,248,0.45)',
-            }}
-            dir="ltr"
-          >
-            <span className="w-7 h-7 rounded-xl bg-gradient-to-b from-[#38bdf8] to-[#0284c7] border border-[#bae6fd] flex items-center justify-center shadow-inner">
-              <MessageCircle className="w-4 h-4 text-white" />
-            </span>
-            <span>MESSAGES</span>
-          </button>
-        )}
 
       {/* Settings Modal with Changelog & STARK Credit */}
       <SettingsModal
@@ -2098,18 +1876,6 @@ export default function App() {
         accountStarkId={starkId}
         accountEmail={currentUser?.email || null}
         accountName={currentUser?.displayName || currentUser?.email?.split('@')[0] || null}
-        cash={gameState.cash}
-        incomingTransfers={incomingTransfers}
-        sentTransfers={sentTransfers}
-        incomingFriendRequests={incomingFriendRequests}
-        sentFriendRequests={sentFriendRequests}
-        onSendCash={handleSendCashToFriend}
-        onManualClaimTransfer={handleClaimIncomingTransfer}
-        onSendFriendRequest={handleSendFriendRequest}
-        onRespondFriendRequest={handleRespondFriendRequest}
-        onRemoveFriend={handleRemoveFriend}
-        onHideTransfer={handleHideTransfer}
-        onClearClaimedHistory={handleClearClaimedHistory}
         syncStatus={syncStatus}
         lastSavedText={lastSavedText}
         autoTapRunning={autoTapRunning}
@@ -2160,24 +1926,22 @@ export default function App() {
         onSpinReward={handleWheelReward}
       />
 
-
-      {/* Telegram-Style Messaging System & Stark Admin Console */}
-      <StarkMessagesModal
-        isOpen={isStarkMessagesOpen}
-        onClose={() => setIsStarkMessagesOpen(false)}
-        currentUser={currentUser}
-        authReady={authReady}
-        currentPlayerName={
-          currentUser?.displayName || currentUser?.email?.split('@')[0] || undefined
+      {/* Version 2.1 Welcome Splash */}
+      <VersionWelcomeModal
+        isOpen={
+          !isAdminRoute &&
+          !unsupportedDevice.blocked &&
+          !(siteConfig.isClosed && !devBypassMaintenance) &&
+          showVersionWelcome
         }
-        soundEnabled={gameState.settings.soundEnabled}
-        savedFriends={savedFriendsForStore}
-        myStarkId={starkId}
-        incomingFriendRequests={incomingFriendRequests}
-        onSendFriendRequest={handleSendFriendRequest}
-        onRespondFriendRequest={handleRespondFriendRequest}
-        onRemoveFriend={handleRemoveFriend}
-        onOpenAccount={() => setIsAccountOpen(true)}
+        onEnterGame={() => {
+          try {
+            sessionStorage.setItem('infinite_tap_seen_v2_1', '1');
+          } catch {
+            // Ignore storage errors
+          }
+          setShowVersionWelcome(false);
+        }}
       />
       </div>
     </div>
