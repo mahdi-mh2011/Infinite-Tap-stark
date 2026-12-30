@@ -60,6 +60,7 @@ export function sanitizeEmail(raw: string | null | undefined): string {
 export interface CloudPlayerRecord {
   uid: string;
   starkId: string;
+  privateStarkId: string;
   displayName: string;
   email: string;
   points: number;
@@ -77,12 +78,33 @@ export interface CloudPlayerRecord {
   updatedAtMs: number;
 }
 
+export interface CloudPlayerFullDossier extends CloudPlayerRecord {
+  photoURL: string;
+  pets: PetInstance[];
+  totalClicks: number;
+  petsSold: number;
+  totalExchanged: number;
+  petsFused: number;
+  cashSpent: number;
+  pointsSpent: number;
+  questsCompletedCount: number;
+  questsTotalCount: number;
+  clanId: string | null;
+  clanName: string | null;
+  warnings: number;
+  createdAtMs: number;
+}
+
 export function isValidStarkId(raw: string | null | undefined): raw is string {
   return typeof raw === 'string' && /^\d{6}$/.test(raw.trim());
 }
 
 export function isValidLegacyStarkId(raw: string | null | undefined): raw is string {
   return typeof raw === 'string' && /^\d{4}$/.test(raw.trim());
+}
+
+export function isValidPrivateStarkId(raw: string | null | undefined): raw is string {
+  return isValidLegacyStarkId(raw);
 }
 
 export interface SiteConfigState {
@@ -273,6 +295,9 @@ export async function listAllCloudPlayersForAdmin(): Promise<CloudPlayerRecord[]
       return {
         uid: typeof data.uid === 'string' ? data.uid : d.id,
         starkId: isValidStarkId(data.starkId as string) ? String(data.starkId) : '',
+        privateStarkId: isValidPrivateStarkId(data.privateStarkId as string)
+          ? String(data.privateStarkId)
+          : '',
         displayName: typeof data.displayName === 'string' ? data.displayName : 'لاعب STARK',
         email: typeof data.email === 'string' ? data.email : '',
         points: safeNumber(data.points, MAX_POINTS),
@@ -419,6 +444,9 @@ export async function adminGiftPetByEmail(
     return {
       uid: targetUid,
       starkId: isValidStarkId(data.starkId as string) ? String(data.starkId) : '',
+      privateStarkId: isValidPrivateStarkId(data.privateStarkId as string)
+        ? String(data.privateStarkId)
+        : '',
       displayName: typeof data.displayName === 'string' ? data.displayName : 'لاعب STARK',
       email: typeof data.email === 'string' ? data.email : cleanEmail,
       points: safeNumber(data.points, MAX_POINTS),
@@ -557,6 +585,9 @@ export async function adminGiftAutoTapByEmail(
     return {
       uid: targetUid,
       starkId: isValidStarkId(data.starkId as string) ? String(data.starkId) : '',
+      privateStarkId: isValidPrivateStarkId(data.privateStarkId as string)
+        ? String(data.privateStarkId)
+        : '',
       displayName: typeof data.displayName === 'string' ? data.displayName : 'لاعب STARK',
       email: typeof data.email === 'string' ? data.email : cleanEmail,
       points: safeNumber(data.points, MAX_POINTS),
@@ -761,6 +792,9 @@ export async function adminGiftInfinityTabOneByEmail(
     return {
       uid: targetUid,
       starkId: isValidStarkId(data.starkId as string) ? String(data.starkId) : '',
+      privateStarkId: isValidPrivateStarkId(data.privateStarkId as string)
+        ? String(data.privateStarkId)
+        : '',
       displayName: typeof data.displayName === 'string' ? data.displayName : 'لاعب STARK',
       email: typeof data.email === 'string' ? data.email : cleanEmail,
       points: safeNumber(data.points, MAX_POINTS),
@@ -804,6 +838,9 @@ export async function adminFindPlayerByEmail(
     return {
       uid: typeof data.uid === 'string' ? data.uid : d.id,
       starkId: isValidStarkId(data.starkId as string) ? String(data.starkId) : '',
+      privateStarkId: isValidPrivateStarkId(data.privateStarkId as string)
+        ? String(data.privateStarkId)
+        : '',
       displayName: typeof data.displayName === 'string' ? data.displayName : 'لاعب STARK',
       email: typeof data.email === 'string' ? data.email : cleanEmail,
       points: safeNumber(data.points, MAX_POINTS),
@@ -832,6 +869,170 @@ export async function adminFindPlayerByEmail(
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function adminLookupPlayerFullByStarkIdOrQuery(
+  rawQuery: string
+): Promise<CloudPlayerFullDossier | null> {
+  const clean = String(rawQuery || '').trim().replace(/^#/, '');
+  if (!clean) return null;
+
+  let docId = '';
+  let playerData: Record<string, unknown> | null = null;
+
+  try {
+    if (/^\d{4}$/.test(clean)) {
+      const q = query(collection(db, 'players'), where('privateStarkId', '==', clean), limit(1));
+      const snap = await getDocs(q);
+      if (!snap.empty) {
+        docId = snap.docs[0].id;
+        playerData = snap.docs[0].data() as Record<string, unknown>;
+      } else {
+        const privSnap = await getDoc(doc(db, 'starkPrivateDirectory', clean));
+        if (privSnap.exists()) {
+          const privUid = String((privSnap.data() as Record<string, unknown>).uid || '');
+          if (privUid) {
+            const pSnap = await getDoc(doc(db, 'players', privUid));
+            if (pSnap.exists()) {
+              docId = pSnap.id;
+              playerData = pSnap.data() as Record<string, unknown>;
+            }
+          }
+        }
+      }
+    } else if (/^\d{6}$/.test(clean)) {
+      const q = query(collection(db, 'players'), where('starkId', '==', clean), limit(1));
+      const snap = await getDocs(q);
+      if (!snap.empty) {
+        docId = snap.docs[0].id;
+        playerData = snap.docs[0].data() as Record<string, unknown>;
+      } else {
+        const dirSnap = await getDoc(doc(db, 'starkDirectory', clean));
+        if (dirSnap.exists()) {
+          const dirUid = String((dirSnap.data() as Record<string, unknown>).uid || '');
+          if (dirUid) {
+            const pSnap = await getDoc(doc(db, 'players', dirUid));
+            if (pSnap.exists()) {
+              docId = pSnap.id;
+              playerData = pSnap.data() as Record<string, unknown>;
+            }
+          }
+        }
+      }
+    } else if (clean.includes('@')) {
+      const q = query(
+        collection(db, 'players'),
+        where('email', '==', sanitizeEmail(clean)),
+        limit(1)
+      );
+      const snap = await getDocs(q);
+      if (!snap.empty) {
+        docId = snap.docs[0].id;
+        playerData = snap.docs[0].data() as Record<string, unknown>;
+      }
+    } else {
+      const pSnap = await getDoc(doc(db, 'players', clean));
+      if (pSnap.exists()) {
+        docId = pSnap.id;
+        playerData = pSnap.data() as Record<string, unknown>;
+      }
+    }
+
+    if (!playerData || !docId) return null;
+
+    const uid = typeof playerData.uid === 'string' && playerData.uid ? playerData.uid : docId;
+    let banDocData: Record<string, unknown> | null = null;
+    try {
+      const bSnap = await getDoc(doc(db, 'bans', uid));
+      if (bSnap.exists()) {
+        banDocData = bSnap.data() as Record<string, unknown>;
+      }
+    } catch {
+      // Ignore ban lookup error
+    }
+
+    const updatedTs = playerData.updatedAt as { toMillis?: () => number } | undefined;
+    const createdTs = playerData.createdAt as { toMillis?: () => number } | undefined;
+    const statsObj = (
+      playerData.stats && typeof playerData.stats === 'object' ? playerData.stats : {}
+    ) as Record<string, unknown>;
+    const rawPets = Array.isArray(playerData.pets) ? playerData.pets : [];
+    const pets: PetInstance[] = rawPets
+      .filter((p): p is Record<string, unknown> => Boolean(p && typeof p === 'object'))
+      .map((p) => ({
+        instanceId: String(p.instanceId || ''),
+        petId: String(p.petId || ''),
+        isGolden: Boolean(p.isGolden),
+        obtainedAt: typeof p.obtainedAt === 'number' && Number.isFinite(p.obtainedAt) ? p.obtainedAt : 0,
+      }));
+    const rawQuests = Array.isArray(playerData.quests) ? playerData.quests : [];
+    const questsCompletedCount = rawQuests.filter(
+      (q) => Boolean(q && typeof q === 'object' && (q as Record<string, unknown>).completed === true)
+    ).length;
+
+    const banWarnings =
+      banDocData && typeof banDocData.warnings === 'number' && Number.isFinite(banDocData.warnings)
+        ? Math.max(0, Math.floor(banDocData.warnings))
+        : 0;
+    const effectiveBanned = Boolean(banDocData?.banned ?? playerData.banned);
+    const effectiveBanReason =
+      typeof banDocData?.reason === 'string' && banDocData.reason
+        ? banDocData.reason
+        : typeof playerData.banReason === 'string'
+          ? playerData.banReason
+          : '';
+
+    return {
+      uid,
+      starkId: isValidStarkId(playerData.starkId as string) ? String(playerData.starkId) : '',
+      privateStarkId: isValidPrivateStarkId(playerData.privateStarkId as string)
+        ? String(playerData.privateStarkId)
+        : '',
+      displayName: typeof playerData.displayName === 'string' ? playerData.displayName : 'لاعب STARK',
+      email: typeof playerData.email === 'string' ? playerData.email : '',
+      photoURL: typeof playerData.photoURL === 'string' ? playerData.photoURL : '',
+      points: safeNumber(playerData.points, MAX_POINTS),
+      totalPointsEarned: safeNumber(playerData.totalPointsEarned, MAX_POINTS),
+      cash: safeNumber(playerData.cash, MAX_CASH),
+      pets,
+      petsCount: pets.length,
+      equippedPetIds: Array.isArray(playerData.equippedPetIds)
+        ? playerData.equippedPetIds.filter((x): x is string => typeof x === 'string').slice(0, 4)
+        : [],
+      totalClicks: safeNumber(statsObj.totalClicks, MAX_POINTS),
+      eggsHatched: safeNumber(statsObj.eggsHatched, MAX_POINTS),
+      petsSold: safeNumber(statsObj.petsSold, MAX_POINTS),
+      totalExchanged: safeNumber(statsObj.totalExchanged, MAX_POINTS),
+      petsFused: safeNumber(statsObj.petsFused, MAX_POINTS),
+      cashSpent: safeNumber(statsObj.cashSpent, MAX_CASH),
+      pointsSpent: safeNumber(statsObj.pointsSpent, MAX_POINTS),
+      questsCompletedCount,
+      questsTotalCount: rawQuests.length,
+      autoTapEnabled: Boolean(playerData.autoTapEnabled),
+      autoTapExpiresAt:
+        typeof playerData.autoTapExpiresAt === 'number' &&
+        Number.isFinite(playerData.autoTapExpiresAt) &&
+        playerData.autoTapExpiresAt > 0
+          ? playerData.autoTapExpiresAt
+          : null,
+      infinityTabOneEnabled: Boolean(playerData.infinityTabOneEnabled),
+      infinityTabOneExpiresAt:
+        typeof playerData.infinityTabOneExpiresAt === 'number' &&
+        Number.isFinite(playerData.infinityTabOneExpiresAt) &&
+        playerData.infinityTabOneExpiresAt > 0
+          ? playerData.infinityTabOneExpiresAt
+          : null,
+      clanId: typeof playerData.clanId === 'string' ? playerData.clanId : null,
+      clanName: typeof playerData.clanName === 'string' ? playerData.clanName : null,
+      banned: effectiveBanned,
+      banReason: effectiveBanReason,
+      warnings: banWarnings,
+      createdAtMs: createdTs && typeof createdTs.toMillis === 'function' ? createdTs.toMillis() : 0,
+      updatedAtMs: updatedTs && typeof updatedTs.toMillis === 'function' ? updatedTs.toMillis() : 0,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, `players/${clean}`);
   }
 }
 
@@ -1023,6 +1224,8 @@ export interface SupportTicketRecord {
   uid: string;
   email: string;
   name: string;
+  privateStarkId?: string;
+  starkId?: string;
   message: string;
   adminReply: string;
   status: SupportTicketStatus;
@@ -1041,6 +1244,10 @@ function mapSupportTicket(id: string, data: Record<string, unknown>): SupportTic
     uid: typeof data.uid === 'string' ? data.uid : '',
     email: typeof data.email === 'string' ? data.email : '',
     name: typeof data.name === 'string' ? data.name : 'لاعب STARK',
+    privateStarkId: isValidPrivateStarkId(data.privateStarkId as string)
+      ? String(data.privateStarkId)
+      : '',
+    starkId: isValidStarkId(data.starkId as string) ? String(data.starkId) : '',
     message: typeof data.message === 'string' ? data.message : '',
     adminReply: typeof data.adminReply === 'string' ? data.adminReply : '',
     status,
@@ -1053,16 +1260,23 @@ export async function createSupportTicket(
   uid: string,
   email: string | null | undefined,
   name: string | null | undefined,
-  message: string
+  message: string,
+  ids?: { privateStarkId?: string | null; starkId?: string | null }
 ): Promise<string> {
   const ticketRef = doc(collection(db, 'supportTickets'));
   const path = `supportTickets/${ticketRef.id}`;
+  const cleanPrivateId = isValidPrivateStarkId(ids?.privateStarkId)
+    ? ids!.privateStarkId.trim()
+    : '';
+  const cleanGameId = isValidStarkId(ids?.starkId) ? ids!.starkId.trim() : '';
   try {
     await setDoc(ticketRef, {
       uid,
       email: sanitizeEmail(email) || 'no-email@stark.game',
       name: sanitizeDisplayName(name),
-      message: String(message || '').trim().slice(0, 500) || 'طلب التواصل مع موظف دعم',
+      ...(cleanPrivateId ? { privateStarkId: cleanPrivateId } : {}),
+      ...(cleanGameId ? { starkId: cleanGameId } : {}),
+      message: String(message || '').trim().slice(0, 500) || 'طلب التواصل مع موظف مختص',
       adminReply: '',
       status: 'pending',
       createdAt: serverTimestamp(),
@@ -1077,7 +1291,8 @@ export async function createSupportTicket(
 export async function sendSupportTicketFollowUp(
   ticketId: string,
   previousMessage: string,
-  followUpText: string
+  followUpText: string,
+  status: 'pending' | 'replied' = 'pending'
 ): Promise<void> {
   const path = `supportTickets/${ticketId}`;
   const cleanNext = String(followUpText || '').trim();
@@ -1090,7 +1305,7 @@ export async function sendSupportTicketFollowUp(
   try {
     await updateDoc(doc(db, 'supportTickets', ticketId), {
       message: safeMessage,
-      status: 'pending',
+      status,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -1316,7 +1531,86 @@ export async function ensurePlayerStarkId(
     }
   }
 
-  throw new Error('تعذر توليد معرف STARK فريد الآن، يرجى المحاولة مرة أخرى.');
+  throw new Error('تعذر توليد معرف اللعبة الفريد الآن، يرجى المحاولة مرة أخرى.');
+}
+
+function generateRandom4DigitId(): string {
+  return String(Math.floor(1000 + Math.random() * 9000));
+}
+
+export async function ensurePlayerPrivateStarkId(uid: string): Promise<string> {
+  const playerRef = doc(db, 'players', uid);
+  const playerSnap = await getDoc(playerRef);
+  if (playerSnap.exists()) {
+    const existingData = playerSnap.data() as Record<string, unknown>;
+    const existingPrivateId =
+      typeof existingData.privateStarkId === 'string'
+        ? existingData.privateStarkId.trim()
+        : '';
+    if (isValidPrivateStarkId(existingPrivateId)) {
+      const privRef = doc(db, 'starkPrivateDirectory', existingPrivateId);
+      try {
+        const privSnap = await getDoc(privRef);
+        if (!privSnap.exists()) {
+          await setDoc(privRef, {
+            privateStarkId: existingPrivateId,
+            uid,
+            createdAt: serverTimestamp(),
+          });
+        }
+      } catch {
+        // Ignore if directory already registered
+      }
+      return existingPrivateId;
+    }
+  }
+
+  for (let attempt = 0; attempt < 35; attempt += 1) {
+    const candidate = generateRandom4DigitId();
+    const privRef = doc(db, 'starkPrivateDirectory', candidate);
+    try {
+      const assigned = await runTransaction(db, async (tx) => {
+        const pSnap = await tx.get(playerRef);
+        if (!pSnap.exists()) {
+          throw new Error('PLAYER_DOC_MISSING');
+        }
+        const pData = pSnap.data() as Record<string, unknown>;
+        const currentId =
+          typeof pData.privateStarkId === 'string' ? pData.privateStarkId.trim() : '';
+        if (isValidPrivateStarkId(currentId)) {
+          return currentId;
+        }
+        const dSnap = await tx.get(privRef);
+        if (dSnap.exists()) {
+          throw new Error('PRIVATE_STARK_ID_COLLISION');
+        }
+
+        tx.set(privRef, {
+          privateStarkId: candidate,
+          uid,
+          createdAt: serverTimestamp(),
+        });
+        tx.update(playerRef, {
+          privateStarkId: candidate,
+          updatedAt: serverTimestamp(),
+        });
+        return candidate;
+      });
+      return assigned;
+    } catch (err) {
+      const code = (err as { code?: string })?.code ?? '';
+      if (
+        (err instanceof Error && err.message === 'PRIVATE_STARK_ID_COLLISION') ||
+        code === 'permission-denied' ||
+        code === 'firestore/permission-denied'
+      ) {
+        continue;
+      }
+      handleFirestoreError(err, OperationType.WRITE, `starkPrivateDirectory/${candidate}`);
+    }
+  }
+
+  throw new Error('تعذر توليد STARK ID الخاص الآن، يرجى المحاولة مرة أخرى.');
 }
 
 export async function lookupFriendByStarkId(

@@ -71,9 +71,11 @@ import {
   claimIncomingTransfer,
   clearClaimedTransfersFromHistory,
   createCloudPlayer,
+  ensurePlayerPrivateStarkId,
   ensurePlayerStarkId,
   hideTransferFromHistory,
   isAdminUser,
+  isValidPrivateStarkId,
   isValidStarkId,
   loadCloudPlayer,
   removeFriendOrRequest,
@@ -252,6 +254,8 @@ export default function App() {
   const [lastSavedText, setLastSavedText] = useState<string | null>(null);
   const [starkId, setStarkId] = useState<string | null>(null);
   const [starkIdLoading, setStarkIdLoading] = useState(false);
+  const [privateStarkId, setPrivateStarkId] = useState<string | null>(null);
+  const [privateStarkIdLoading, setPrivateStarkIdLoading] = useState(false);
   const [justCreatedStarkAccount, setJustCreatedStarkAccount] = useState(false);
   const [savedAccounts, setSavedAccounts] = useState<SavedAccountEntry[]>(() =>
     loadSavedAccounts()
@@ -388,14 +392,25 @@ export default function App() {
     }
   }, []);
 
-  // Ensure a 6-digit STARK ID is assigned and synced to starkDirectory
+  // Ensure a 6-digit Infinite Tap Game ID and a strictly private 4-digit Admin STARK ID are assigned
   const syncMyStarkId = useCallback(
-    async (user: FirebaseUser, existingRawId?: unknown, pointsEarnedOverride?: number) => {
+    async (
+      user: FirebaseUser,
+      existingRawId?: unknown,
+      pointsEarnedOverride?: number,
+      existingRawPrivateId?: unknown
+    ) => {
       const cleanExisting = typeof existingRawId === 'string' ? existingRawId.trim() : '';
       if (isValidStarkId(cleanExisting)) {
         setStarkId(cleanExisting);
       }
+      const cleanExistingPriv =
+        typeof existingRawPrivateId === 'string' ? existingRawPrivateId.trim() : '';
+      if (isValidPrivateStarkId(cleanExistingPriv)) {
+        setPrivateStarkId(cleanExistingPriv);
+      }
       setStarkIdLoading(true);
+      setPrivateStarkIdLoading(true);
       try {
         const name = user.displayName || user.email?.split('@')[0] || 'لاعب STARK';
         const pts =
@@ -403,13 +418,20 @@ export default function App() {
             ? pointsEarnedOverride
             : latestStateRef.current.totalPointsEarned;
         const playerLevel = getLevelInfo(pts).level;
-        const assigned = await ensurePlayerStarkId(user.uid, name, playerLevel);
-        setStarkId(assigned);
-        return assigned;
+        const [assignedGameId, assignedPrivateId] = await Promise.all([
+          ensurePlayerStarkId(user.uid, name, playerLevel),
+          ensurePlayerPrivateStarkId(user.uid).catch(() => null),
+        ]);
+        setStarkId(assignedGameId);
+        if (assignedPrivateId) {
+          setPrivateStarkId(assignedPrivateId);
+        }
+        return assignedGameId;
       } catch {
         return null;
       } finally {
         setStarkIdLoading(false);
+        setPrivateStarkIdLoading(false);
       }
     },
     []
@@ -463,7 +485,7 @@ export default function App() {
             // Ignore storage errors
           }
           await flushCloudSave(user, resetState);
-          await syncMyStarkId(user, remoteData.starkId, 0);
+          await syncMyStarkId(user, remoteData.starkId, 0, remoteData.privateStarkId);
         } else {
           skipNextCloudSaveRef.current = true;
           setGameState(normalized);
@@ -475,7 +497,12 @@ export default function App() {
           }
           setSyncStatus('saved');
           setLastSavedText(formatTimeShort());
-          await syncMyStarkId(user, remoteData.starkId, normalized.totalPointsEarned);
+          await syncMyStarkId(
+            user,
+            remoteData.starkId,
+            normalized.totalPointsEarned,
+            remoteData.privateStarkId
+          );
         }
       } else {
         hasCloudDocRef.current = false;
@@ -539,6 +566,8 @@ export default function App() {
         setLastSavedText(null);
         setStarkId(null);
         setStarkIdLoading(false);
+        setPrivateStarkId(null);
+        setPrivateStarkIdLoading(false);
         setJustCreatedStarkAccount(false);
         setIncomingTransfers([]);
         setSentTransfers([]);
@@ -1664,7 +1693,7 @@ export default function App() {
               className="w-full py-3 px-4 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black flex items-center justify-center gap-2 cursor-pointer transition shadow-lg shadow-emerald-500/20"
             >
               <Headphones className="w-4 h-4" />
-              <span>تواصل مع الدعم الفني (Magic AI)</span>
+              <span>تواصل مع الدعم الفني</span>
             </button>
 
             {isAdminUser(currentUser) && (
@@ -1686,6 +1715,8 @@ export default function App() {
           userUid={currentUser?.uid || null}
           userEmail={currentUser?.email || null}
           userName={currentUser?.displayName || currentUser?.email?.split('@')[0] || 'لاعب STARK'}
+          privateStarkId={privateStarkId}
+          gameStarkId={starkId}
           isSignedIn={Boolean(currentUser)}
           syncStatus={syncStatus}
           lastSavedText={lastSavedText}
@@ -1706,13 +1737,15 @@ export default function App() {
           user={currentUser}
           starkId={starkId}
           starkIdLoading={starkIdLoading}
+          privateStarkId={privateStarkId}
+          privateStarkIdLoading={privateStarkIdLoading}
           justCreatedStarkAccount={justCreatedStarkAccount}
           syncStatus={syncStatus}
           lastSavedText={lastSavedText}
           soundEnabled={gameState.settings.soundEnabled}
           onManualCloudSave={async () => {
             await flushCloudSave(currentUser, latestStateRef.current);
-            if (currentUser && !starkId) {
+            if (currentUser && (!starkId || !privateStarkId)) {
               await syncMyStarkId(currentUser);
             }
           }}
@@ -1821,6 +1854,7 @@ export default function App() {
             innerRingSizeClass={activeEditionSpec.innerRingSizeClass}
             onToggleAutoTap={handleToggleAutoTap}
             onNavigateToExchange={() => setActiveTab('exchange')}
+            onNavigateToShop={() => setActiveTab('shop')}
             onTap={handleTap}
             floatingTexts={floatingTexts}
             heroCameos={heroCameos}
@@ -1963,6 +1997,7 @@ export default function App() {
         isSignedIn={Boolean(currentUser)}
         accountUid={currentUser?.uid || null}
         accountStarkId={starkId}
+        accountPrivateStarkId={privateStarkId}
         accountEmail={currentUser?.email || null}
         accountName={currentUser?.displayName || currentUser?.email?.split('@')[0] || null}
         syncStatus={syncStatus}
@@ -1988,13 +2023,15 @@ export default function App() {
         user={currentUser}
         starkId={starkId}
         starkIdLoading={starkIdLoading}
+        privateStarkId={privateStarkId}
+        privateStarkIdLoading={privateStarkIdLoading}
         justCreatedStarkAccount={justCreatedStarkAccount}
         syncStatus={syncStatus}
         lastSavedText={lastSavedText}
         soundEnabled={gameState.settings.soundEnabled}
         onManualCloudSave={async () => {
           await flushCloudSave(currentUser, latestStateRef.current);
-          if (currentUser && !starkId) {
+          if (currentUser && (!starkId || !privateStarkId)) {
             await syncMyStarkId(currentUser);
           }
         }}

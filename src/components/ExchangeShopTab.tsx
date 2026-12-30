@@ -30,6 +30,13 @@ export const ExchangeShopTab: React.FC<ExchangeShopTabProps> = ({
   onBackToHome,
 }) => {
   const [eggFilter, setEggFilter] = useState<'all' | 'unlocked'>('all');
+  const [xmasCountdown, setXmasCountdown] = useState(() => getChristmasCountdown());
+
+  React.useEffect(() => {
+    if (!isChristmasEventActive()) return;
+    const id = window.setInterval(() => setXmasCountdown(getChristmasCountdown()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
 
   // Hatching Modal State (cash is ALREADY deducted & pet is saved when modal opens!)
   const [selectedTierForHatch, setSelectedTierForHatch] = useState<EggTier | null>(null);
@@ -75,7 +82,7 @@ export const ExchangeShopTab: React.FC<ExchangeShopTabProps> = ({
   };
 
   const orderedEggTiers = React.useMemo(() => {
-    const visible = EGG_TIERS.filter((t) => !t.eventOnly || isChristmasEventActive());
+    const visible = EGG_TIERS.filter((t) => !t.eventOnly || xmasCountdown.active);
     // Put active Christmas Event egg first, followed by standard progression tiers sorted by price/level
     const sorted = [...visible].sort((a, b) => {
       if (a.id === 'christmas' && b.id !== 'christmas') return -1;
@@ -86,7 +93,7 @@ export const ExchangeShopTab: React.FC<ExchangeShopTabProps> = ({
       return sorted.filter((t) => levelInfo.level >= (t.requiredLevel ?? 1));
     }
     return sorted;
-  }, [eggFilter, levelInfo.level]);
+  }, [eggFilter, levelInfo.level, xmasCountdown.active]);
 
   return (
     <div className="pb-4 pt-1 w-full">
@@ -173,7 +180,6 @@ export const ExchangeShopTab: React.FC<ExchangeShopTabProps> = ({
               const isMinecraftProTier = tier.id === 'minecraft_pro';
               const isAnimeTier = tier.id === 'anime';
               const isChristmasTier = tier.id === 'christmas';
-              const xmasCountdown = isChristmasTier ? getChristmasCountdown() : null;
 
               return (
                 <div
@@ -214,7 +220,7 @@ export const ExchangeShopTab: React.FC<ExchangeShopTabProps> = ({
                       }`}
                     >
                       {isChristmasTier
-                        ? `🎄 حدث الكرسمس · ينتهي 1 يناير (${xmasCountdown?.days ?? 0}ي)`
+                        ? `🎄 حدث الكرسمس · ينتهي 1/1 (${xmasCountdown.shortLabel})`
                         : isAnimeTier
                         ? !isLocked
                           ? 'صندوق الأنمي (Lv.25+) • دراغنبول ولوفي وزورو 1%–3%'

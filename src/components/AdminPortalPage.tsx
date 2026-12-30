@@ -29,11 +29,16 @@ import {
   Send,
   Headphones,
   Gift,
+  Eye,
+  KeyRound,
+  Award,
+  Clock,
 } from 'lucide-react';
 import { auth, googleProvider } from '../firebase';
 import { PET_DEFINITIONS } from '../data/pets';
 import {
   ADMIN_EMAIL,
+  CloudPlayerFullDossier,
   CloudPlayerRecord,
   DEFAULT_MAINTENANCE_MESSAGE,
   PlayerBanRecord,
@@ -46,6 +51,7 @@ import {
   adminGiftPetByUid,
   adminGrantCurrency,
   adminListSupportTickets,
+  adminLookupPlayerFullByStarkIdOrQuery,
   adminReplySupportTicket,
   adminSubscribeAllBans,
   adminSubscribeSupportTickets,
@@ -134,6 +140,12 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
   const [banEditorUid, setBanEditorUid] = useState<string | null>(null);
   const [banEditorReason, setBanEditorReason] = useState('');
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm>(null);
+
+  // Full STARK ID / Game ID Player Dossier Lookup
+  const [lookupQuery, setLookupQuery] = useState('');
+  const [lookupLoading, setLookupLoading] = useState(false);
+  const [lookupError, setLookupError] = useState<string | null>(null);
+  const [inspectedDossier, setInspectedDossier] = useState<CloudPlayerFullDossier | null>(null);
 
   const showToast = useCallback((kind: 'success' | 'error', message: string) => {
     setToast({ kind, message });
@@ -277,6 +289,29 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
 
   const patchPlayerLocal = (uid: string, patch: Partial<CloudPlayerRecord>) => {
     setPlayers((prev) => prev.map((p) => (p.uid === uid ? { ...p, ...patch } : p)));
+    setInspectedDossier((prev) => (prev && prev.uid === uid ? { ...prev, ...patch } : prev));
+  };
+
+  const handleLookupDossier = async (overrideQuery?: string) => {
+    const raw = (typeof overrideQuery === 'string' ? overrideQuery : lookupQuery).trim();
+    if (!raw) {
+      setLookupError('أدخل رقم STARK ID (4 أرقام) أو ايدي اللعبة (6 أرقام) أو البريد الإلكتروني.');
+      return;
+    }
+    setLookupLoading(true);
+    setLookupError(null);
+    try {
+      const dossier = await adminLookupPlayerFullByStarkIdOrQuery(raw);
+      if (!dossier) {
+        setLookupError('لم يتم العثور على أي لاعب مطابق لهذا المعرف في قاعدة البيانات.');
+        return;
+      }
+      setInspectedDossier(dossier);
+    } catch {
+      setLookupError('تعذر جلب معلومات اللاعب الآن. حاول مرة أخرى.');
+    } finally {
+      setLookupLoading(false);
+    }
   };
 
   const parseAmount = (raw: string, max: number): number => {
@@ -637,6 +672,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
         byUid.set(ban.uid, {
           uid: ban.uid,
           starkId: '',
+          privateStarkId: '',
           displayName: ban.displayName || 'لاعب محظور',
           email: ban.email || '',
           points: 0,
@@ -675,6 +711,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
 
   const filteredPlayers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+    const cleanNum = q.replace(/^#/, '');
     return mergedPlayers.filter((p) => {
       if (filter === 'subscribed' && !p.autoTapEnabled) return false;
       if (filter === 'banned' && !p.banned) return false;
@@ -683,7 +720,8 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
         p.displayName.toLowerCase().includes(q) ||
         p.email.toLowerCase().includes(q) ||
         p.uid.toLowerCase().includes(q) ||
-        (p.starkId && p.starkId.toLowerCase().includes(q.replace(/^#/, '')))
+        (p.starkId && p.starkId.toLowerCase().includes(cleanNum)) ||
+        (p.privateStarkId && p.privateStarkId.toLowerCase().includes(cleanNum))
       );
     });
   }, [mergedPlayers, searchQuery, filter]);
@@ -1023,6 +1061,62 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
           </div>
         </section>
 
+        {/* Executive Private STARK ID (4-Digit) Full Info Lookup Card */}
+        <section className="bg-slate-900 border border-rose-500/40 rounded-3xl p-4 sm:p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-rose-500/20 border border-rose-400/40 text-rose-300 flex items-center justify-center shrink-0">
+                <KeyRound className="w-4.5 h-4.5" />
+              </div>
+              <div>
+                <h2 className="text-sm font-black text-white">
+                  كشف كامل معلومات اللاعب عبر STARK ID (4 أرقام)
+                </h2>
+                <p className="text-[11px] text-slate-400 font-semibold">
+                  اكتب STARK ID السري (4 أرقام) أو Infinite Tap ID (6 أرقام) أو الإيميل لإظهار جميع بيانات الحساب فوراً
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleLookupDossier();
+            }}
+            className="flex flex-col sm:flex-row gap-2"
+          >
+            <input
+              type="text"
+              value={lookupQuery}
+              onChange={(e) => {
+                setLookupQuery(e.target.value);
+                if (lookupError) setLookupError(null);
+              }}
+              placeholder="مثال: 4821 (STARK ID الخاص) أو 123456 (ايدي اللعبة) أو البريد الإلكتروني..."
+              className="flex-1 rounded-2xl bg-slate-950 border border-slate-700 focus:border-rose-400 px-3.5 py-2.5 text-xs font-mono text-white outline-none"
+            />
+            <button
+              type="submit"
+              disabled={lookupLoading}
+              className="px-5 py-2.5 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 shrink-0"
+            >
+              {lookupLoading ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Eye className="w-4 h-4" />
+              )}
+              <span>عرض جميع المعلومات</span>
+            </button>
+          </form>
+
+          {lookupError && (
+            <div className="rounded-xl bg-rose-950/60 border border-rose-500/40 px-3 py-2 text-xs font-bold text-rose-200">
+              {lookupError}
+            </div>
+          )}
+        </section>
+
         {/* Support Tickets & Staff Replies Card (Real-time) */}
         <section className="bg-slate-900 border border-indigo-500/35 rounded-3xl p-4 sm:p-5 space-y-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1092,6 +1186,22 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
                       <div className="min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="text-xs font-black text-white">{ticket.name}</span>
+                          {(ticket.privateStarkId || ticketPlayer?.privateStarkId) && (
+                            <span
+                              dir="ltr"
+                              className="text-[10px] font-mono font-black px-2 py-0.5 rounded-lg bg-rose-500/20 text-rose-200 border border-rose-400/40"
+                            >
+                              STARK #{ticket.privateStarkId || ticketPlayer?.privateStarkId}
+                            </span>
+                          )}
+                          {(ticket.starkId || ticketPlayer?.starkId) && (
+                            <span
+                              dir="ltr"
+                              className="text-[10px] font-mono font-black px-2 py-0.5 rounded-lg bg-sky-500/20 text-sky-200 border border-sky-400/40"
+                            >
+                              Game #{ticket.starkId || ticketPlayer?.starkId}
+                            </span>
+                          )}
                           {ticketPlayerLvl !== null && (
                             <span className="text-[10px] font-mono font-black px-2 py-0.5 rounded-lg bg-slate-800 text-amber-300 border border-slate-700">
                               Lv.{ticketPlayerLvl}
@@ -1117,6 +1227,14 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
                           {ticket.email}
                         </p>
                       </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleLookupDossier(ticket.uid)}
+                        className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10.5px] font-black text-amber-300 flex items-center gap-1 cursor-pointer shrink-0"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>كشف الحساب</span>
+                      </button>
                     </div>
 
                     {ticketPlayer && (
@@ -1426,7 +1544,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="بحث بالاسم أو البريد الإلكتروني..."
+                placeholder="بحث بالاسم أو STARK ID (4 أرقام) أو Infinite Tap ID (6 أرقام) أو الإيميل..."
                 className="w-full rounded-2xl bg-slate-900 border border-slate-800 focus:border-amber-400 pr-10 pl-3.5 py-2.5 text-xs text-white outline-none"
               />
             </div>
@@ -1492,9 +1610,20 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
                           <h3 className="text-sm font-black text-white truncate">
                             {player.displayName}
                           </h3>
+                          {player.privateStarkId && (
+                            <span
+                              className="text-[10px] font-mono font-black px-2 py-0.5 rounded-lg bg-rose-500/20 text-rose-200 border border-rose-400/40"
+                              dir="ltr"
+                            >
+                              STARK #{player.privateStarkId}
+                            </span>
+                          )}
                           {player.starkId && (
-                            <span className="text-[10px] font-mono font-black px-2 py-0.5 rounded-lg bg-sky-500/20 text-sky-300 border border-sky-400/40" dir="ltr">
-                              ID #{player.starkId}
+                            <span
+                              className="text-[10px] font-mono font-black px-2 py-0.5 rounded-lg bg-sky-500/20 text-sky-300 border border-sky-400/40"
+                              dir="ltr"
+                            >
+                              Game #{player.starkId}
                             </span>
                           )}
                           <span className="text-[10px] font-mono font-black px-2 py-0.5 rounded-lg bg-slate-800 text-amber-300 border border-slate-700">
@@ -1526,6 +1655,16 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
                           {player.email || 'بدون إيميل مسجل'}
                         </p>
                       </div>
+
+                      <button
+                        type="button"
+                        onClick={() => void handleLookupDossier(player.uid)}
+                        title="عرض جميع معلومات اللاعب"
+                        className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 text-[10.5px] font-black flex items-center gap-1 cursor-pointer shrink-0"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>التفاصيل</span>
+                      </button>
                     </div>
 
                     {player.banned && player.banReason && (
@@ -1797,6 +1936,223 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
           </div>
         </div>
       )}
+
+      {/* Full Player Account Dossier Inspector Modal */}
+      {inspectedDossier && (() => {
+        const lvlInfo = getLevelInfo(inspectedDossier.totalPointsEarned);
+        const subInfo = getAutoTapSubscriptionInfo(
+          Boolean(inspectedDossier.infinityTabOneEnabled || inspectedDossier.autoTapEnabled),
+          inspectedDossier.infinityTabOneExpiresAt ?? inspectedDossier.autoTapExpiresAt
+        );
+        const equippedSet = new Set(inspectedDossier.equippedPetIds);
+        const formatDt = (ms: number) =>
+          ms > 0 ? new Date(ms).toLocaleString('ar-IQ') : 'غير متوفر';
+
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5"
+            onClick={() => setInspectedDossier(null)}
+          >
+            <div
+              className="w-full max-w-2xl bg-slate-900 border border-slate-700 rounded-3xl shadow-2xl max-h-[90dvh] flex flex-col overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Modal Header */}
+              <div className="px-5 py-4 bg-slate-950 border-b border-slate-800 flex items-center justify-between gap-3 shrink-0">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-rose-600 to-amber-500 text-white flex items-center justify-center shrink-0">
+                    <ShieldCheck className="w-6 h-6" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-base font-black text-white truncate">
+                      ملف اللاعب الكامل: {inspectedDossier.displayName}
+                    </h3>
+                    <p className="text-[11px] font-mono text-slate-400 truncate" dir="ltr">
+                      {inspectedDossier.email || 'بدون إيميل'} · UID: {inspectedDossier.uid}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setInspectedDossier(null)}
+                  className="w-9 h-9 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center cursor-pointer shrink-0"
+                  aria-label="إغلاق"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Scrollable Dossier Body */}
+              <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-4">
+                {/* Dual IDs Banner */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="rounded-2xl bg-rose-950/40 border border-rose-500/40 p-3.5">
+                    <div className="text-[10.5px] font-black text-rose-300">
+                      STARK ID الخاص (سري · 4 أرقام)
+                    </div>
+                    <div className="text-2xl font-mono font-black text-white mt-1 tracking-widest" dir="ltr">
+                      {inspectedDossier.privateStarkId
+                        ? `#${inspectedDossier.privateStarkId}`
+                        : 'غير مخصص بعد'}
+                    </div>
+                  </div>
+                  <div className="rounded-2xl bg-sky-950/40 border border-sky-500/40 p-3.5">
+                    <div className="text-[10.5px] font-black text-sky-300">
+                      Infinite Tap ID (ايدي اللعبة · 6 أرقام)
+                    </div>
+                    <div className="text-2xl font-mono font-black text-white mt-1 tracking-widest" dir="ltr">
+                      {inspectedDossier.starkId
+                        ? `#${inspectedDossier.starkId}`
+                        : 'غير مخصص بعد'}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Economy & Rank */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  <div className="rounded-2xl bg-slate-950 border border-slate-800 p-3">
+                    <div className="text-[10px] text-slate-400 font-bold">المستوى والدوري</div>
+                    <div className="text-sm font-black text-amber-300 mt-1">
+                      Lv.{lvlInfo.level} · {lvlInfo.league.badge} {lvlInfo.league.name}
+                    </div>
+                  </div>
+                  <div className="rounded-2xl bg-slate-950 border border-slate-800 p-3">
+                    <div className="text-[10px] text-slate-400 font-bold">الكاش</div>
+                    <div className="text-sm font-black font-mono text-emerald-400 mt-1">
+                      ${inspectedDossier.cash.toLocaleString()}
+                    </div>
+                  </div>
+                  <div className="rounded-2xl bg-slate-950 border border-slate-800 p-3">
+                    <div className="text-[10px] text-slate-400 font-bold">النقاط الحالية</div>
+                    <div className="text-sm font-black font-mono text-amber-200 mt-1">
+                      {Math.floor(inspectedDossier.points).toLocaleString()}
+                    </div>
+                  </div>
+                  <div className="rounded-2xl bg-slate-950 border border-slate-800 p-3">
+                    <div className="text-[10px] text-slate-400 font-bold">إجمالي النقاط المكتسبة</div>
+                    <div className="text-sm font-black font-mono text-sky-300 mt-1">
+                      {Math.floor(inspectedDossier.totalPointsEarned).toLocaleString()}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Detailed Lifetime Stats */}
+                <div className="rounded-2xl bg-slate-950 border border-slate-800 p-3.5 space-y-2">
+                  <div className="text-xs font-black text-white flex items-center gap-1.5">
+                    <Award className="w-4 h-4 text-amber-400" />
+                    <span>إحصائيات الحساب التفصيلية</span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px]">
+                    <div className="bg-slate-900 rounded-xl px-2.5 py-2 flex justify-between">
+                      <span className="text-slate-400">مجموع النقرات</span>
+                      <span className="font-mono font-black text-white">{inspectedDossier.totalClicks.toLocaleString()}</span>
+                    </div>
+                    <div className="bg-slate-900 rounded-xl px-2.5 py-2 flex justify-between">
+                      <span className="text-slate-400">البيض المفتوح</span>
+                      <span className="font-mono font-black text-white">{inspectedDossier.eggsHatched.toLocaleString()}</span>
+                    </div>
+                    <div className="bg-slate-900 rounded-xl px-2.5 py-2 flex justify-between">
+                      <span className="text-slate-400">دمج البتات</span>
+                      <span className="font-mono font-black text-white">{inspectedDossier.petsFused.toLocaleString()}</span>
+                    </div>
+                    <div className="bg-slate-900 rounded-xl px-2.5 py-2 flex justify-between">
+                      <span className="text-slate-400">البتات المباعة</span>
+                      <span className="font-mono font-black text-white">{inspectedDossier.petsSold.toLocaleString()}</span>
+                    </div>
+                    <div className="bg-slate-900 rounded-xl px-2.5 py-2 flex justify-between">
+                      <span className="text-slate-400">الكاش المصروف</span>
+                      <span className="font-mono font-black text-emerald-300">${inspectedDossier.cashSpent.toLocaleString()}</span>
+                    </div>
+                    <div className="bg-slate-900 rounded-xl px-2.5 py-2 flex justify-between">
+                      <span className="text-slate-400">المهام المكتملة</span>
+                      <span className="font-mono font-black text-white">
+                        {inspectedDossier.questsCompletedCount}/{inspectedDossier.questsTotalCount}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Subscription, Clan, Ban & Timestamps */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div className="rounded-2xl bg-slate-950 border border-slate-800 p-3.5 space-y-1.5">
+                    <div className="font-black text-amber-300 flex items-center gap-1.5">
+                      <Zap className="w-4 h-4" />
+                      <span>الاشتراك والكلان</span>
+                    </div>
+                    <p className="text-slate-300 font-bold">
+                      {INFINITY_TAB_ONE_NAME}:{' '}
+                      <span className={subInfo.isActive ? 'text-emerald-400' : 'text-slate-400'}>
+                        {subInfo.isActive ? `مفعّل (${subInfo.formattedShort})` : 'غير مفعّل'}
+                      </span>
+                    </p>
+                    <p className="text-slate-300 font-bold">
+                      الكلان: <span className="text-white">{inspectedDossier.clanName || 'لا ينتمي لكلان'}</span>
+                    </p>
+                  </div>
+
+                  <div className="rounded-2xl bg-slate-950 border border-slate-800 p-3.5 space-y-1.5">
+                    <div className="font-black text-rose-300 flex items-center gap-1.5">
+                      <ShieldBan className="w-4 h-4" />
+                      <span>الحماية والسجل</span>
+                    </div>
+                    <p className="text-slate-300 font-bold">
+                      حالة الشات:{' '}
+                      <span className={inspectedDossier.banned ? 'text-rose-400' : 'text-emerald-400'}>
+                        {inspectedDossier.banned
+                          ? `محظور (${inspectedDossier.banReason || 'مخالفة'})`
+                          : `سليم (تحذيرات: ${inspectedDossier.warnings})`}
+                      </span>
+                    </p>
+                    <p className="text-[11px] text-slate-400 flex items-center gap-1">
+                      <Clock className="w-3 h-3" />
+                      <span>آخر حفظ: {formatDt(inspectedDossier.updatedAtMs)}</span>
+                    </p>
+                  </div>
+                </div>
+
+                {/* Owned Pets Inventory */}
+                <div className="rounded-2xl bg-slate-950 border border-slate-800 p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-black text-white">
+                      حقيبة البتات ({inspectedDossier.pets.length}) · المجهّز ({inspectedDossier.equippedPetIds.length})
+                    </span>
+                  </div>
+                  {inspectedDossier.pets.length === 0 ? (
+                    <p className="text-xs text-slate-500 font-semibold">لا يملك اللاعب أي بتات حالياً.</p>
+                  ) : (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-48 overflow-y-auto">
+                      {inspectedDossier.pets.map((inst) => {
+                        const def = PET_DEFINITIONS.find((d) => d.id === inst.petId);
+                        const isEquipped = equippedSet.has(inst.instanceId);
+                        return (
+                          <div
+                            key={inst.instanceId}
+                            className={`rounded-xl px-2.5 py-2 border text-[11px] flex items-center justify-between gap-1.5 ${
+                              isEquipped
+                                ? 'bg-amber-500/15 border-amber-400/50 text-amber-200'
+                                : 'bg-slate-900 border-slate-800 text-slate-200'
+                            }`}
+                          >
+                            <span className="truncate font-bold">
+                              {def?.emoji || '🐾'} {inst.isGolden ? 'ذهبي ' : ''}
+                              {def?.nameAr || inst.petId}
+                            </span>
+                            {isEquipped && (
+                              <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 shrink-0">
+                                مجهّز
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

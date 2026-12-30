@@ -41,6 +41,8 @@ interface AccountModalProps {
   user: FirebaseUser | null;
   starkId: string | null;
   starkIdLoading?: boolean;
+  privateStarkId?: string | null;
+  privateStarkIdLoading?: boolean;
   justCreatedStarkAccount?: boolean;
   syncStatus: 'idle' | 'saving' | 'saved' | 'error' | 'unverified';
   lastSavedText: string | null;
@@ -89,6 +91,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   user,
   starkId,
   starkIdLoading = false,
+  privateStarkId = null,
+  privateStarkIdLoading = false,
   justCreatedStarkAccount = false,
   syncStatus,
   lastSavedText,
@@ -108,7 +112,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showConsoleLink, setShowConsoleLink] = useState(false);
   const [copiedConsoleLink, setCopiedConsoleLink] = useState(false);
-  const [copiedStarkId, setCopiedStarkId] = useState(false);
+  const [copiedPrivateStarkId, setCopiedPrivateStarkId] = useState(false);
+  const [revealPrivateStarkId, setRevealPrivateStarkId] = useState(false);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [isForgotPassword, setIsForgotPassword] = useState(false);
 
@@ -121,13 +126,13 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleCopyStarkId = async () => {
-    if (!starkId) return;
+  const handleCopyPrivateStarkId = async () => {
+    if (!privateStarkId) return;
     try {
-      await navigator.clipboard.writeText(starkId);
+      await navigator.clipboard.writeText(privateStarkId);
       soundManager.playClick(soundEnabled);
-      setCopiedStarkId(true);
-      window.setTimeout(() => setCopiedStarkId(false), 2200);
+      setCopiedPrivateStarkId(true);
+      window.setTimeout(() => setCopiedPrivateStarkId(false), 2200);
     } catch {
       // Ignored
     }
@@ -340,10 +345,12 @@ export const AccountModal: React.FC<AccountModalProps> = ({
           </div>
           <div>
             <h3 className="text-sm font-black text-slate-900 leading-tight">
-              {user ? 'إدارة حساب STARK ID' : 'دخول أو إنشاء STARK ID'}
+              {user ? 'إدارة حساب Infinite Tap' : 'دخول أو إنشاء حساب'}
             </h3>
             <span className="text-[10px] font-bold text-amber-800">
-              {user ? 'إعدادات الحساب والأمان · STARK' : 'رقم STARK ID فريد من 6 أرقام'}
+              {user
+                ? 'معلومات حسابك و STARK ID الخاص (4 أرقام)'
+                : 'سجّل الدخول للحصول على STARK ID الخاص بك'}
             </span>
           </div>
         </div>
@@ -390,40 +397,80 @@ export const AccountModal: React.FC<AccountModalProps> = ({
           {user ? (
             /* Signed-In Account Settings */
             <form onSubmit={handleUpdateAccountProfile} className="space-y-3">
-              {justCreatedStarkAccount && starkId && (
-                <div className="bg-gradient-to-l from-emerald-600 to-teal-500 text-white rounded-2xl p-3 shadow-md border-2 border-emerald-300 text-center space-y-1">
-                  <div className="text-xs font-black">أهلاً بك في STARK ID!</div>
-                  <p className="text-[10.5px] font-bold text-emerald-50">
-                    رقم STARK ID الخاص بك المكون من 6 أرقام:
-                  </p>
-                  <div className="text-2xl font-mono font-black tracking-[0.2em] text-amber-200 tabular-nums" dir="ltr">
-                    #{starkId}
+              {justCreatedStarkAccount && privateStarkId && (
+                <div className="bg-gradient-to-l from-emerald-600 to-teal-500 text-white rounded-2xl p-3 shadow-md border-2 border-emerald-300 text-center space-y-1.5">
+                  <div className="text-xs font-black">تم إنشاء حسابك و STARK ID الخاص بك بنجاح!</div>
+                  <div className="bg-black/25 rounded-xl p-2 max-w-[200px] mx-auto">
+                    <span className="text-[9.5px] font-bold text-emerald-100 block">
+                      STARK ID (سري للإدارة)
+                    </span>
+                    <div className="text-lg font-mono font-black text-amber-200 tabular-nums tracking-[0.2em]" dir="ltr">
+                      #{privateStarkId}
+                    </div>
+                  </div>
+                  <div className="text-[10px] font-bold text-emerald-50">
+                    تجد ايدي الأصدقاء (6 أرقام) داخل صفحة الأصدقاء.
                   </div>
                 </div>
               )}
 
-              {/* STARK 6-Digit ID Box */}
-              <div className="bg-slate-900 text-white border-2 border-amber-400 rounded-2xl p-3.5 shadow-md">
+              {/* Private STARK ID (4-Digit Admin-Only Secret ID) */}
+              <div className="bg-gradient-to-br from-rose-950 via-slate-950 to-slate-900 text-white border-2 border-rose-500/70 rounded-2xl p-3.5 shadow-md">
                 <div className="flex items-center justify-between gap-2">
                   <div>
-                    <span className="text-[10px] font-black text-amber-300 block">رقم STARK ID (خاص · ثابت ومحمي)</span>
-                    <div className="text-2xl font-mono font-black tracking-[0.18em] text-white mt-0.5 tabular-nums" dir="ltr">
-                      {starkId ? `#${starkId}` : starkIdLoading ? '......' : 'غير جاهز'}
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[10.5px] font-black text-rose-300">
+                        STARK ID الخاص (4 أرقام)
+                      </span>
+                      <span className="text-[9px] font-black px-1.5 py-0.5 rounded-md bg-rose-500/25 text-rose-200 border border-rose-400/40">
+                        سري · للإدارة فقط
+                      </span>
+                    </div>
+                    <div className="text-2xl font-mono font-black tracking-[0.22em] text-white mt-0.5 tabular-nums" dir="ltr">
+                      {privateStarkId
+                        ? revealPrivateStarkId
+                          ? `#${privateStarkId}`
+                          : '#••••'
+                        : privateStarkIdLoading
+                          ? '....'
+                          : 'غير جاهز'}
                     </div>
                   </div>
-                  {starkId && (
-                    <button
-                      type="button"
-                      onClick={handleCopyStarkId}
-                      className="min-h-[40px] px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 active:scale-95 text-slate-950 text-xs font-black flex items-center gap-1.5 cursor-pointer shrink-0"
-                    >
-                      {copiedStarkId ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                      <span>{copiedStarkId ? 'تم النسخ' : 'نسخ ID'}</span>
-                    </button>
+                  {privateStarkId && (
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundManager.playClick(soundEnabled);
+                          setRevealPrivateStarkId((v) => !v);
+                        }}
+                        aria-label={revealPrivateStarkId ? 'إخفاء STARK ID' : 'إظهار STARK ID'}
+                        className="min-h-[38px] px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-black flex items-center gap-1 cursor-pointer"
+                      >
+                        {revealPrivateStarkId ? (
+                          <EyeOff className="w-3.5 h-3.5" />
+                        ) : (
+                          <Eye className="w-3.5 h-3.5" />
+                        )}
+                        <span>{revealPrivateStarkId ? 'إخفاء' : 'إظهار'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleCopyPrivateStarkId}
+                        className="min-h-[38px] px-2.5 py-1.5 rounded-xl bg-rose-500 hover:bg-rose-400 active:scale-95 text-white text-xs font-black flex items-center gap-1 cursor-pointer"
+                      >
+                        {copiedPrivateStarkId ? (
+                          <Check className="w-3.5 h-3.5" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                        <span>{copiedPrivateStarkId ? 'نسخ' : 'نسخ'}</span>
+                      </button>
+                    </div>
                   )}
                 </div>
-                <p className="text-[10px] font-bold text-slate-300 mt-1.5">
-                  احفظ رقم STARK ID الخاص بك ولا يظهر في الترتيب العام. ثابت ولا يمكن تغييره للحفاظ على أمان حسابك.
+                <p className="text-[10px] font-bold text-rose-200/90 mt-1.5 leading-relaxed">
+                  ممنوع مشاركته مع أي صديق أو لاعب! مخصص حصرياً للتواصل مع الإدارة واستعراض تفاصيل حسابك عند الدعم.
                 </p>
               </div>
 

@@ -26,6 +26,7 @@ interface HomeTabProps {
   innerRingSizeClass?: string;
   onToggleAutoTap?: () => void;
   onNavigateToExchange?: () => void;
+  onNavigateToShop?: () => void;
   onTap: (coords: { x: number; y: number }) => void;
   floatingTexts: FloatingTextItem[];
   heroCameos?: ActiveHeroCameo[];
@@ -49,6 +50,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({
   innerRingSizeClass = 'w-[min(54vw,212px)] h-[min(54vw,212px)]',
   onToggleAutoTap,
   onNavigateToExchange,
+  onNavigateToShop,
   onTap,
   floatingTexts,
   heroCameos = [],
@@ -199,17 +201,28 @@ export const HomeTab: React.FC<HomeTabProps> = ({
       }`}
     >
       {christmasActive && xmasCountdown.active && (
-        <div className="w-full mb-3 bg-gradient-to-r from-red-700 via-rose-700 to-emerald-800 border border-amber-300/80 rounded-2xl px-3 py-2 flex items-center justify-between gap-2 text-white shadow-sm">
+        <div className="w-full mb-3 bg-gradient-to-r from-red-700 via-rose-700 to-emerald-800 border border-amber-300/90 rounded-2xl px-3 py-2 flex items-center justify-between gap-2 text-white shadow-md">
           <div className="flex items-center gap-1.5 min-w-0 text-xs font-black">
             <span className="shrink-0">🎄</span>
             <span className="truncate">حدث الكرسمس · ينتهي 1/1</span>
           </div>
-          <span
-            className="px-2.5 py-0.5 rounded-xl bg-black/25 border border-amber-300/50 text-[11px] font-mono font-black text-amber-200 tabular-nums shrink-0"
-            dir="ltr"
-          >
-            {xmasCountdown.shortLabel}
-          </span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span
+              className="px-2 py-0.5 rounded-xl bg-black/25 border border-amber-300/50 text-[10.5px] font-mono font-black text-amber-200 tabular-nums"
+              dir="ltr"
+            >
+              {xmasCountdown.shortLabel}
+            </span>
+            {onNavigateToShop && (
+              <button
+                type="button"
+                onClick={onNavigateToShop}
+                className="px-2.5 py-1 rounded-xl bg-amber-400 hover:bg-amber-300 active:scale-95 text-slate-950 text-[10.5px] font-black transition cursor-pointer shadow-xs"
+              >
+                الصندوق
+              </button>
+            )}
+          </div>
         </div>
       )}
 

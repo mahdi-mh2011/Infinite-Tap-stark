@@ -20,6 +20,10 @@ service cloud.firestore {
       return id is string && id.size() == 4 && id.matches('^[0-9]{4}$');
     }
 
+    function isValidPrivateStarkId(id) {
+      return isValidLegacyStarkId(id);
+    }
+
     function isValidAnyStarkId(id) {
       return isValidStarkId(id) || isValidLegacyStarkId(id);
     }
@@ -124,6 +128,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'uid',
           'starkId',
+          'privateStarkId',
           'displayName',
           'email',
           'photoURL',
@@ -151,6 +156,7 @@ service cloud.firestore {
         && isValidId(data.uid)
         && data.uid == targetUid
         && (!('starkId' in data) || isValidStarkId(data.starkId))
+        && (!('privateStarkId' in data) || isValidPrivateStarkId(data.privateStarkId))
         && data.displayName is string
         && data.displayName.size() >= 1
         && data.displayName.size() <= 50
@@ -194,6 +200,16 @@ service cloud.firestore {
         && (!('level' in data) || (data.level is number && data.level >= 1 && data.level <= 100000))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidStarkPrivateDirectoryEntry(data, targetPrivateId) {
+      return data is map
+        && data.keys().hasAll(['privateStarkId', 'uid', 'createdAt'])
+        && data.keys().hasOnly(['privateStarkId', 'uid', 'createdAt'])
+        && isValidPrivateStarkId(data.privateStarkId)
+        && data.privateStarkId == targetPrivateId
+        && isValidId(data.uid)
+        && data.createdAt is timestamp;
     }
 
     function isValidTransferPet(p) {
@@ -349,6 +365,21 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Strictly private 4-digit Admin STARK ID registry (owner & admin only; never exposed to players)
+    match /starkPrivateDirectory/{privateStarkId} {
+      allow get: if isAdmin()
+        || (isSignedIn() && isValidPrivateStarkId(privateStarkId) && (resource == null || resource.data.uid == request.auth.uid));
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn()
+        && isValidPrivateStarkId(privateStarkId)
+        && isValidStarkPrivateDirectoryEntry(incoming(), privateStarkId)
+        && isOwner(incoming().uid)
+        && incoming().createdAt == request.time;
+
+      allow update, delete: if false;
+    }
+
     // Friend requests & saved friends list between two 6-digit STARK ID accounts
     match /friendRequests/{requestId} {
       allow get: if isSignedIn()
@@ -490,6 +521,7 @@ service cloud.firestore {
         && isOwner(uid)
         && isValidPlayer(incoming(), uid)
         && (!('starkId' in incoming()) || getAfter(/databases/$(database)/documents/starkDirectory/$(incoming().starkId)).data.uid == uid)
+        && (!('privateStarkId' in incoming()) || getAfter(/databases/$(database)/documents/starkPrivateDirectory/$(incoming().privateStarkId)).data.uid == uid)
         && (!('autoTapEnabled' in incoming()) || incoming().autoTapEnabled == false)
         && (!('autoTapExpiresAt' in incoming()) || incoming().autoTapExpiresAt == null || incoming().autoTapExpiresAt == 0)
         && (!('infinityTabOneEnabled' in incoming()) || incoming().infinityTabOneEnabled == false)
@@ -509,7 +541,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Action 1: Unbanned owner saves progress or claims/upgrades their unique 6-digit STARK ID once
+          // Action 1: Unbanned owner saves progress or claims their unique 6-digit Game ID / 4-digit Admin STARK ID once
           (
             isOwner(uid)
             && !isBanDocActive(uid)
@@ -524,8 +556,19 @@ service cloud.firestore {
               || (('starkId' in existing()) && isValidStarkId(existing().starkId))
               || getAfter(/databases/$(database)/documents/starkDirectory/$(incoming().starkId)).data.uid == uid
             )
+            && (
+              !('privateStarkId' in existing())
+              || !isValidPrivateStarkId(existing().privateStarkId)
+              || incoming().privateStarkId == existing().privateStarkId
+            )
+            && (
+              !('privateStarkId' in incoming())
+              || (('privateStarkId' in existing()) && isValidPrivateStarkId(existing().privateStarkId))
+              || getAfter(/databases/$(database)/documents/starkPrivateDirectory/$(incoming().privateStarkId)).data.uid == uid
+            )
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'starkId',
+              'privateStarkId',
               'displayName',
               'email',
               'points',
@@ -676,6 +719,8 @@ service cloud.firestore {
           'uid',
           'email',
           'name',
+          'privateStarkId',
+          'starkId',
           'message',
           'adminReply',
           'status',
@@ -685,6 +730,8 @@ service cloud.firestore {
         && isValidId(data.uid)
         && data.email is string && data.email.size() <= 120
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 50
+        && (!('privateStarkId' in data) || data.privateStarkId == '' || isValidPrivateStarkId(data.privateStarkId))
+        && (!('starkId' in data) || data.starkId == '' || isValidAnyStarkId(data.starkId))
         && data.message is string && data.message.size() >= 1 && data.message.size() <= 500
         && data.adminReply is string && data.adminReply.size() <= 1000
         && data.status in ['pending', 'replied', 'closed']
@@ -708,23 +755,23 @@ service cloud.firestore {
 
       allow update: if isSignedIn()
         && isValidId(ticketId)
-        && isValidSupportTicket(incoming())
-        && incoming().uid == existing().uid
-        && incoming().email == existing().email
-        && incoming().name == existing().name
-        && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
           // Action 1: Owner sends a follow-up message while ticket is open
           (
             isOwner(existing().uid)
             && existing().status != 'closed'
-            && incoming().status == 'pending'
+            && incoming().message is string
+            && incoming().message.size() >= 1
+            && incoming().message.size() <= 500
+            && (incoming().status == 'pending' || incoming().status == existing().status)
             && incoming().diff(existing()).affectedKeys().hasOnly(['message', 'status', 'updatedAt'])
           ) ||
           // Action 2: Verified Admin staff replies or closes the ticket
           (
             isAdmin()
+            && incoming().adminReply is string
+            && incoming().adminReply.size() <= 1000
             && incoming().status in ['replied', 'closed']
             && incoming().diff(existing()).affectedKeys().hasOnly(['adminReply', 'status', 'updatedAt'])
           )

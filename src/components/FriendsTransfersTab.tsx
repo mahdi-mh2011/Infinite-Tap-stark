@@ -179,7 +179,7 @@ export const FriendsTransfersTab: React.FC<FriendsTransfersTabProps> = ({
     setFoundProfile(null);
     const clean = searchId.trim();
     if (!isValidStarkId(clean)) {
-      setErrorMsg('أدخل رقم STARK ID صحيح مكون من 6 أرقام.');
+      setErrorMsg('أدخل ايدي الأصدقاء (Infinite Tap ID) صحيح مكون من 6 أرقام.');
       return;
     }
     if (clean === myStarkId) {
@@ -229,7 +229,7 @@ export const FriendsTransfersTab: React.FC<FriendsTransfersTabProps> = ({
     soundManager.playClick(soundEnabled);
     setErrorMsg(null);
     if (!selectedRecipient) {
-      setErrorMsg('اختر صديقاً من القائمة أو ابحث عنه برقم STARK ID أولاً.');
+      setErrorMsg('اختر صديقاً من القائمة أو ابحث عنه عبر ايدي الأصدقاء (Infinite Tap ID) أولاً.');
       return;
     }
 
@@ -317,22 +317,29 @@ export const FriendsTransfersTab: React.FC<FriendsTransfersTabProps> = ({
           )}
         </div>
 
-        {isSignedIn && myStarkId && (
+        {isSignedIn && (
           <div className="bg-white/10 border border-white/15 rounded-2xl px-3 py-2 flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <div className="text-[9.5px] font-bold text-slate-300">معرف حسابك (STARK ID)</div>
-              <div className="text-sm font-black font-mono text-amber-300 tracking-wider" dir="ltr">
-                #{myStarkId}
+              <div className="text-[9.5px] font-bold text-slate-300">
+                ايدي الأصدقاء (Infinite Tap ID · 6 أرقام)
+              </div>
+              <div className="text-base font-black font-mono text-amber-300 tracking-[0.16em]" dir="ltr">
+                {myStarkId ? `#${myStarkId}` : '......'}
+              </div>
+              <div className="text-[9.5px] font-semibold text-slate-200/90 mt-0.5 truncate">
+                شارك هذا الرقم مع أصدقائك للإضافة واستلام الكاش والبتات
               </div>
             </div>
-            <button
-              type="button"
-              onClick={handleCopyMyId}
-              className="px-2.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-[10.5px] font-black flex items-center gap-1 cursor-pointer active:scale-95 transition shrink-0"
-            >
-              {copiedId ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-              <span>{copiedId ? 'تم النسخ' : 'نسخ'}</span>
-            </button>
+            {myStarkId && (
+              <button
+                type="button"
+                onClick={handleCopyMyId}
+                className="px-2.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-[10.5px] font-black flex items-center gap-1 cursor-pointer active:scale-95 transition shrink-0"
+              >
+                {copiedId ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{copiedId ? 'تم النسخ' : 'نسخ'}</span>
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -344,9 +351,9 @@ export const FriendsTransfersTab: React.FC<FriendsTransfersTabProps> = ({
             <ShieldCheck className="w-6 h-6" />
           </div>
           <div>
-            <h3 className="text-sm font-black text-slate-900">سجّل الدخول بحساب STARK ID</h3>
+            <h3 className="text-sm font-black text-slate-900">سجّل الدخول للحصول على Infinite Tap ID</h3>
             <p className="text-[11px] font-bold text-slate-500 mt-1 leading-relaxed">
-              تحتاج إلى حساب STARK ID للحصول على رقمك الخاص (6 أرقام)، إضافة الأصدقاء، وإرسال أو استلام الكاش والبتات.
+              تحتاج إلى حساب للحصول على ايدي اللعبة (Infinite Tap ID من 6 أرقام) لإضافة الأصدقاء وإرسال أو استلام الكاش والبتات.
             </p>
           </div>
           <button
@@ -442,7 +449,7 @@ export const FriendsTransfersTab: React.FC<FriendsTransfersTabProps> = ({
               >
                 <div className="text-xs font-black text-slate-900 flex items-center gap-1.5">
                   <UserPlus className="w-4 h-4 text-amber-600" />
-                  <span>إضافة صديق عبر STARK ID</span>
+                  <span>إضافة صديق عبر Infinite Tap ID</span>
                 </div>
                 <div className="flex gap-2">
                   <input
@@ -451,7 +458,7 @@ export const FriendsTransfersTab: React.FC<FriendsTransfersTabProps> = ({
                     maxLength={6}
                     value={searchId}
                     onChange={(e) => setSearchId(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                    placeholder="أدخل 6 أرقام..."
+                    placeholder="أدخل ايدي اللعبة (6 أرقام)..."
                     dir="ltr"
                     className="flex-1 min-w-0 bg-amber-50/70 border-2 border-amber-300 rounded-2xl px-3 py-2 text-sm font-mono font-black text-slate-900 placeholder:text-slate-400 outline-none focus:border-amber-500 text-center tracking-widest"
                   />
@@ -552,7 +559,7 @@ export const FriendsTransfersTab: React.FC<FriendsTransfersTabProps> = ({
 
                 {acceptedFriends.length === 0 ? (
                   <div className="py-6 text-center text-[11px] font-bold text-slate-500">
-                    لا يوجد أصدقاء بعد. ابحث عن صديقك برقم STARK ID وأضفه الآن!
+                    لا يوجد أصدقاء بعد. ابحث عن صديقك برقم Infinite Tap ID وأضفه الآن!
                   </div>
                 ) : (
                   <div className="space-y-2">

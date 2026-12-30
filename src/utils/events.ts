@@ -1,5 +1,5 @@
-// Christmas Event Configuration (ends on January 1 at 00:00:00)
-export const CHRISTMAS_EVENT_END_MS = new Date(2027, 0, 1, 0, 0, 0).getTime();
+// Christmas Event Configuration (ends at the end of January 1, 2027)
+export const CHRISTMAS_EVENT_END_MS = new Date(2027, 0, 1, 23, 59, 59, 999).getTime();
 
 export interface ChristmasCountdownInfo {
   active: boolean;

@@ -13,10 +13,17 @@
         },
         "starkId": {
           "type": "string",
-          "description": "Unique 6-digit STARK Account ID assigned to the player.",
+          "description": "Unique 6-digit Infinite Tap Game ID shared with friends for transfers.",
           "minLength": 6,
           "maxLength": 6,
           "pattern": "^[0-9]{6}$"
+        },
+        "privateStarkId": {
+          "type": "string",
+          "description": "Strictly private 4-digit STARK ID reserved exclusively for admin verification and support lookup (never shared with other players).",
+          "minLength": 4,
+          "maxLength": 4,
+          "pattern": "^[0-9]{4}$"
         },
         "displayName": {
           "type": "string",
@@ -176,6 +183,32 @@
         }
       },
       "required": ["starkId", "uid", "displayName", "createdAt", "updatedAt"]
+    },
+    "StarkPrivateDirectoryEntry": {
+      "title": "StarkPrivateDirectoryEntry",
+      "description": "Strictly private 4-digit STARK ID registry accessible only by the owner and verified admin for account lookup.",
+      "type": "object",
+      "properties": {
+        "privateStarkId": {
+          "type": "string",
+          "description": "Unique 4-digit Private STARK ID.",
+          "minLength": 4,
+          "maxLength": 4,
+          "pattern": "^[0-9]{4}$"
+        },
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID mapped to this private STARK ID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when this private STARK ID was assigned."
+        }
+      },
+      "required": ["privateStarkId", "uid", "createdAt"]
     },
     "FriendTransfer": {
       "title": "FriendTransfer",
@@ -402,6 +435,18 @@
           "description": "Player display name.",
           "minLength": 1,
           "maxLength": 50
+        },
+        "privateStarkId": {
+          "type": "string",
+          "description": "Optional 4-digit private STARK ID of the ticket creator for instant admin lookup.",
+          "maxLength": 4,
+          "pattern": "^([0-9]{4})?$"
+        },
+        "starkId": {
+          "type": "string",
+          "description": "Optional 6-digit Infinite Tap Game ID of the ticket creator.",
+          "maxLength": 6,
+          "pattern": "^([0-9]{6})?$"
         },
         "message": {
           "type": "string",
@@ -1227,7 +1272,13 @@
       "schema": {
         "$ref": "#/entities/StarkDirectoryEntry"
       },
-      "description": "Public non-PII 6-digit STARK ID directory (only displayName, level, and starkId exposed on direct lookup)."
+      "description": "Public non-PII 6-digit Infinite Tap Game ID directory (only displayName, level, and starkId exposed on direct lookup)."
+    },
+    "/starkPrivateDirectory/{privateStarkId}": {
+      "schema": {
+        "$ref": "#/entities/StarkPrivateDirectoryEntry"
+      },
+      "description": "Strictly private 4-digit Admin STARK ID directory readable only by owner and verified admin."
     },
     "/transfers/{transferId}": {
       "schema": {
